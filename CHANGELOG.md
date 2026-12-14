@@ -25,6 +25,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Evo signal appends repair a missing trailing newline instead of joining
+  two JSON objects, and skip item/failure bookkeeping when collection is off.
 - The `impersonate` backend imported a curl_cffi error class that no longer
   exists (`RequestException`; 0.15 renamed it `RequestsError`), so transport
   errors surfaced as backend failures without a retry classification. The

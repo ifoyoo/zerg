@@ -788,3 +788,74 @@ async def test_evolve_consumes_a_crawl_signal(tmp_path: Path):
     assert summary["proposals"] == 0
     assert memory["spiders"]["fixture"]["item_keys"] == ["title", "url"]
     assert memory["spiders"]["fixture"]["stats"]["items"] == 2
+
+
+class _FailingSpider(Spider):
+    name = "failing"
+    start_urls = ["https://ex.com/"]
+
+    async def parse(self, response):
+        raise RuntimeError("boom")
+
+
+class _FollowSpider(Spider):
+    name = "follower"
+    start_urls = ["https://ex.com/"]
+
+    async def parse(self, response):
+        if "page2" in response.url:
+            yield {"title": "x", "url": response.url}
+        else:
+            yield response.follow("https://ex.com/page2")
+
+
+async def test_crawl_evo_records_failures(tmp_path: Path):
+    await crawl(
+        _FailingSpider,
+        fetcher=_OnePageFetch(),
+        data_dir=tmp_path / "data",
+        evo=True,
+        evo_dir=tmp_path / "evo",
+    )
+    signal = json.loads(
+        (tmp_path / "evo" / "signals.jsonl").read_text(encoding="utf-8")
+    )
+
+    assert signal["stats"]["errors"] == 1
+    assert len(signal["failure_samples"]) == 1
+    assert "RuntimeError" in signal["failure_samples"][0]
+
+
+async def test_crawl_evo_counts_request_yields(tmp_path: Path):
+    await crawl(
+        _FollowSpider,
+        fetcher=_OnePageFetch(),
+        data_dir=tmp_path / "data",
+        evo=True,
+        evo_dir=tmp_path / "evo",
+    )
+    signal = json.loads(
+        (tmp_path / "evo" / "signals.jsonl").read_text(encoding="utf-8")
+    )
+
+    assert signal["yield_requests"] == 1
+    assert signal["item_keys"] == {"title": 1, "url": 1}
+
+
+async def test_crawl_evo_repairs_missing_trailing_newline(tmp_path: Path):
+    evo_dir = tmp_path / "evo"
+    evo_dir.mkdir()
+    (evo_dir / "signals.jsonl").write_text('{"spider": "old"}', encoding="utf-8")
+
+    await crawl(
+        _TwoItemSpider,
+        fetcher=_OnePageFetch(),
+        data_dir=tmp_path / "data",
+        evo=True,
+        evo_dir=evo_dir,
+    )
+
+    signals = evo.read_signals(evo_dir / "signals.jsonl")
+    assert len(signals) == 2
+    assert signals[0]["spider"] == "old"
+    assert signals[1]["spider"] == "fixture"

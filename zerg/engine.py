@@ -191,12 +191,14 @@ class Engine:
 
         async def emit(result: Any, source: str) -> None:
             if isinstance(result, Request):
-                self._yield_requests += 1
+                if self._evo:
+                    self._yield_requests += 1
                 enqueue_child(result)
             elif isinstance(result, dict):
-                for key in result:
-                    name = str(key)
-                    self._item_keys[name] = self._item_keys.get(name, 0) + 1
+                if self._evo:
+                    for key in result:
+                        name = str(key)
+                        self._item_keys[name] = self._item_keys.get(name, 0) + 1
                 _call_observers(observers, "on_item", result)
                 if await self._pipeline.process(result, spider) is not None:
                     stats.items += 1
@@ -235,7 +237,7 @@ class Engine:
         async def dispatch_failure(failure: Failure) -> None:
             stats.errors += 1
             stats.bump(failure.reason)
-            if len(self._failure_samples) < 3:
+            if self._evo and len(self._failure_samples) < 3:
                 self._failure_samples.append(str(failure))
             _call_observers(observers, "on_failure", failure)
             fn = _resolve_callback(spider, failure.request.errback, callbacks)
@@ -406,7 +408,7 @@ class Engine:
         return out
 
     def _write_signal(self, out: dict[str, Any]) -> None:
-        """Append one evo signal line for this crawl."""
+        """Append one evo signal line for this (successful) crawl."""
         stats = {key: out.get(key) for key in _SIGNAL_STATS}
         requests = as_int(out.get("requests"))
         items = as_int(out.get("items"))
@@ -427,7 +429,15 @@ class Engine:
         }
         directory = self._evo_dir or Path("data/evo")
         directory.mkdir(parents=True, exist_ok=True)
-        with (directory / SIGNALS_NAME).open("a", encoding="utf-8") as fh:
+        path = directory / SIGNALS_NAME
+        needs_newline = False
+        if path.exists() and path.stat().st_size:
+            with path.open("rb") as fh:
+                fh.seek(-1, 2)
+                needs_newline = fh.read(1) != b"\n"
+        with path.open("a", encoding="utf-8") as fh:
+            if needs_newline:
+                fh.write("\n")
             fh.write(json.dumps(signal, ensure_ascii=False, separators=(",", ":")))
             fh.write("\n")
 
