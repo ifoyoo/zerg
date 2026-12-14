@@ -264,6 +264,7 @@ def test_evolve_empty_dir_uses_now(tmp_path: Path):
         "runs": 0,
         "spiders": 0,
         "proposals": 0,
+        "preserved": 0,
     }
     assert (evo_dir / "memory.json").exists()
     assert (evo_dir / "REPORT.md").exists()
@@ -281,3 +282,316 @@ def test_main_prints_json_summary(tmp_path: Path, capsys):
     assert out["runs"] == 1
     assert out["spiders"] == 1
     assert (evo_dir / "proposals.json").exists()
+
+
+# ── merging with earlier proposals ──────────────────────────────────
+
+
+def _write_proposals(directory: Path, proposals: list[dict]) -> Path:
+    path = directory / "proposals.json"
+    path.write_text(json.dumps(proposals), encoding="utf-8")
+    return path
+
+
+def _shipped_reuse() -> dict:
+    return {
+        "id": "CAN-AUTO-feature-reuse",
+        "title": "old title",
+        "score": 1.04,
+        "sites": ["old"],
+        "problem": "old problem",
+        "proposal": "old proposal",
+        "module": "docs",
+        "source_pits": ["PIT-9"],
+        "status": "shipped",
+    }
+
+
+def _proposal(**overrides) -> dict:
+    base = {
+        "id": "CAN-AUTO-feature-reuse",
+        "title": "title",
+        "score": 0.4,
+        "sites": ["hn"],
+        "problem": "problem",
+        "proposal": "proposal",
+        "module": "docs",
+        "source_pits": [],
+        "status": "proposed",
+    }
+    base.update(overrides)
+    return base
+
+
+def _two_site_signals() -> list[dict]:
+    return [
+        _signal("2026-07-22T00:00:00Z", "hn", features=("x",)),
+        _signal("2026-07-22T00:00:01Z", "lobsters", features=("x",)),
+    ]
+
+
+def test_evolve_preserves_previous_status_and_source_pits(tmp_path: Path):
+    evo_dir = tmp_path / "evo"
+    evo_dir.mkdir()
+    _write_signals(evo_dir, _two_site_signals())
+    _write_proposals(evo_dir, [_shipped_reuse()])
+
+    summary = evo.evolve(evo_dir, now="2026-12-15T00:00:00Z")
+    proposals = json.loads((evo_dir / "proposals.json").read_text(encoding="utf-8"))
+    reuse = next(p for p in proposals if p["id"] == "CAN-AUTO-feature-reuse")
+
+    assert reuse["status"] == "shipped"
+    assert reuse["source_pits"] == ["PIT-9"]
+    assert reuse["score"] == 0.4  # fresh score wins over the carried one
+    assert reuse["sites"] == ["hn", "lobsters"]
+    assert summary["preserved"] == 1
+
+
+def test_evolve_keeps_retired_proposals(tmp_path: Path):
+    evo_dir = tmp_path / "evo"
+    evo_dir.mkdir()
+    _write_signals(evo_dir, _two_site_signals())
+    retired = {
+        "id": "CAN-AUTO-http-521",
+        "title": "treat challenge status as soft-fail path",
+        "score": 1.3,
+        "sites": ["cnvd_jsl"],
+        "problem": "p",
+        "proposal": "q",
+        "module": "engine",
+        "source_pits": ["AUTO-http-521"],
+        "status": "shipped",
+    }
+    _write_proposals(evo_dir, [retired])
+
+    summary = evo.evolve(evo_dir, now="2026-12-15T00:00:00Z")
+    proposals = json.loads((evo_dir / "proposals.json").read_text(encoding="utf-8"))
+    kept = next(p for p in proposals if p["id"] == "CAN-AUTO-http-521")
+
+    assert kept == retired
+    assert summary["preserved"] == 1
+
+
+def test_evolve_force_discards_history(tmp_path: Path):
+    evo_dir = tmp_path / "evo"
+    evo_dir.mkdir()
+    _write_signals(evo_dir, _two_site_signals())
+    _write_proposals(
+        evo_dir,
+        [
+            _shipped_reuse(),
+            {
+                "id": "CAN-AUTO-http-521",
+                "title": "old",
+                "score": 1.3,
+                "sites": [],
+                "problem": "",
+                "proposal": "",
+                "module": "engine",
+                "source_pits": [],
+                "status": "shipped",
+            },
+        ],
+    )
+
+    summary = evo.evolve(evo_dir, now="2026-12-15T00:00:00Z", force=True)
+    proposals = json.loads((evo_dir / "proposals.json").read_text(encoding="utf-8"))
+    reuse = next(p for p in proposals if p["id"] == "CAN-AUTO-feature-reuse")
+
+    assert reuse["status"] == "proposed"
+    assert all(p["id"] != "CAN-AUTO-http-521" for p in proposals)
+    assert summary["preserved"] == 0
+
+
+def test_evolve_rejects_corrupt_proposals_file(tmp_path: Path):
+    evo_dir = tmp_path / "evo"
+    evo_dir.mkdir()
+    _write_signals(evo_dir, _two_site_signals())
+    (evo_dir / "proposals.json").write_text("not json", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="proposals.json"):
+        evo.evolve(evo_dir)
+
+
+def test_evolve_merges_legacy_item_schema_id(tmp_path: Path):
+    evo_dir = tmp_path / "evo"
+    evo_dir.mkdir()
+    _write_signals(
+        evo_dir,
+        [
+            _signal("2026-07-22T00:00:00Z", "hn", item_keys=("title", "url")),
+            _signal("2026-07-22T00:00:01Z", "lobsters", item_keys=("url", "title")),
+        ],
+    )
+    legacy = {
+        "id": "CAN-AUTO-item-schema",
+        "title": "legacy title",
+        "score": 0.7,
+        "sites": ["hn", "lobsters"],
+        "problem": "hand-written problem",
+        "proposal": "legacy proposal",
+        "module": "legacy-module",
+        "source_pits": ["PIT-1"],
+        "status": "shipped",
+    }
+    _write_proposals(evo_dir, [legacy])
+
+    summary = evo.evolve(evo_dir, now="2026-12-15T00:00:00Z")
+    proposals = json.loads((evo_dir / "proposals.json").read_text(encoding="utf-8"))
+    schemas = [p for p in proposals if p["id"].startswith("CAN-AUTO-item-schema")]
+
+    assert len(schemas) == 1
+    merged = schemas[0]
+    assert merged["id"] != "CAN-AUTO-item-schema"
+    assert merged["status"] == "shipped"
+    assert merged["source_pits"] == ["PIT-1"]
+    assert merged["title"] == "legacy title"
+    assert merged["problem"] == "hand-written problem"
+    assert merged["proposal"] == "legacy proposal"
+    assert merged["module"] == "legacy-module"
+    assert merged["sites"] == ["hn", "lobsters"]
+    assert summary["preserved"] == 1
+    assert all(p["status"] != "proposed" for p in proposals)
+
+
+def test_evolve_preserves_old_text_fields(tmp_path: Path):
+    evo_dir = tmp_path / "evo"
+    evo_dir.mkdir()
+    _write_signals(evo_dir, _two_site_signals())
+    previous = _shipped_reuse()
+    previous["module"] = "legacy-module"
+    _write_proposals(evo_dir, [previous])
+
+    evo.evolve(evo_dir, now="2026-12-15T00:00:00Z")
+    proposals = json.loads((evo_dir / "proposals.json").read_text(encoding="utf-8"))
+    reuse = next(p for p in proposals if p["id"] == "CAN-AUTO-feature-reuse")
+
+    assert reuse["title"] == "old title"
+    assert reuse["problem"] == "old problem"
+    assert reuse["proposal"] == "old proposal"
+    assert reuse["module"] == "legacy-module"
+    assert reuse["score"] == 0.4
+    assert reuse["sites"] == ["hn", "lobsters"]
+
+
+def test_evolve_rejects_non_string_status(tmp_path: Path):
+    evo_dir = tmp_path / "evo"
+    evo_dir.mkdir()
+    _write_signals(evo_dir, _two_site_signals())
+    _write_proposals(evo_dir, [_proposal(status=3)])
+
+    with pytest.raises(ValueError, match="status"):
+        evo.evolve(evo_dir)
+
+
+def test_evolve_rejects_bad_source_pits(tmp_path: Path):
+    evo_dir = tmp_path / "evo"
+    evo_dir.mkdir()
+    _write_signals(evo_dir, _two_site_signals())
+    _write_proposals(evo_dir, [_proposal(source_pits="PIT-1")])
+
+    with pytest.raises(ValueError, match="source_pits"):
+        evo.evolve(evo_dir)
+
+
+def test_evolve_is_stable_across_runs_with_carried_entries(tmp_path: Path):
+    evo_dir = tmp_path / "evo"
+    evo_dir.mkdir()
+    _write_signals(evo_dir, _two_site_signals())
+    _write_proposals(evo_dir, [_shipped_reuse()])
+
+    first_summary = evo.evolve(evo_dir, now="2026-12-15T00:00:00Z")
+    paths = (
+        evo_dir / "memory.json",
+        evo_dir / "proposals.json",
+        evo_dir / "REPORT.md",
+    )
+    first = {path.name: path.read_bytes() for path in paths}
+
+    second_summary = evo.evolve(evo_dir, now="2026-12-15T00:00:00Z")
+    second = {path.name: path.read_bytes() for path in paths}
+
+    assert first == second
+    assert first_summary["preserved"] == second_summary["preserved"] == 1
+    report = (evo_dir / "REPORT.md").read_text(encoding="utf-8")
+    assert report.count("1 decided carried over") == 1
+
+
+def test_evolve_does_not_repropose_shipped_schema_clusters(tmp_path: Path):
+    evo_dir = tmp_path / "evo"
+    evo_dir.mkdir()
+    _write_signals(
+        evo_dir,
+        [
+            _signal(
+                "2026-07-22T00:00:00Z",
+                "hnrss",
+                item_keys=("pubDate", "source", "title", "url"),
+            ),
+            _signal(
+                "2026-07-22T00:00:01Z",
+                "pypi_updates",
+                item_keys=("pubDate", "source", "title", "url"),
+            ),
+            _signal(
+                "2026-07-22T00:00:02Z",
+                "cnblogs",
+                item_keys=("source", "title", "url"),
+            ),
+            _signal(
+                "2026-07-22T00:00:03Z",
+                "solidot",
+                item_keys=("source", "title", "url"),
+            ),
+        ],
+    )
+    _write_proposals(
+        evo_dir,
+        [
+            {
+                "id": "CAN-AUTO-item-schema",
+                "title": "shared item schema helper",
+                "score": 0.7,
+                "sites": ["cnblogs", "solidot"],
+                "problem": "source,title,url",
+                "proposal": "SHIPPED: zerg.pipeline.require_keys",
+                "module": "pipeline",
+                "source_pits": [],
+                "status": "shipped",
+            },
+            {
+                "id": "CAN-AUTO-item-schema-4554623e",
+                "title": "shared item schema helper",
+                "score": 0.7,
+                "sites": ["hnrss", "pypi_updates"],
+                "problem": "pubDate,source,title,url",
+                "proposal": "SHIPPED: zerg.pipeline.require_keys (CAN-005)",
+                "module": "pipeline",
+                "source_pits": [],
+                "status": "shipped",
+            },
+        ],
+    )
+
+    summary = evo.evolve(evo_dir, now="2026-12-15T00:00:00Z")
+    proposals = json.loads((evo_dir / "proposals.json").read_text(encoding="utf-8"))
+    schemas = [p for p in proposals if p["id"].startswith("CAN-AUTO-item-schema")]
+
+    assert len(schemas) == 2
+    assert all(p["status"] == "shipped" for p in schemas)
+    assert all(p["status"] != "proposed" for p in proposals)
+    assert summary["preserved"] == 2
+
+
+def test_evolve_rejects_missing_retained_fields_without_writing(tmp_path: Path):
+    evo_dir = tmp_path / "evo"
+    evo_dir.mkdir()
+    _write_signals(evo_dir, _two_site_signals())
+    broken = _proposal()
+    del broken["title"]
+    _write_proposals(evo_dir, [broken])
+
+    with pytest.raises(ValueError, match="title"):
+        evo.evolve(evo_dir)
+    assert not (evo_dir / "memory.json").exists()
+    assert not (evo_dir / "REPORT.md").exists()

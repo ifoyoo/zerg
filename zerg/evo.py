@@ -6,6 +6,9 @@ This is the aggregation half of the loop described in ``notes/README.md``::
 
 Crawl-time signal collection (``crawl(evo=...)``) and the AST feature scan are
 not part of this module yet; they are expected to append to ``signals.jsonl``.
+
+``evolve()`` carries over the status of proposals it already knows about, so a
+shipped entry is not proposed again; ``force=True`` rebuilds from signals only.
 """
 
 from __future__ import annotations
@@ -177,6 +180,95 @@ def detect_proposals(memory: dict[str, Any]) -> list[dict[str, Any]]:
     return proposals
 
 
+def _read_proposals(path: Path) -> list[dict[str, Any]]:
+    """Read the previous proposals file; malformed content raises."""
+    if not path.exists():
+        return []
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except json.JSONDecodeError as exc:
+        raise ValueError(f"{path}: invalid proposals JSON: {exc.msg}") from exc
+    if not isinstance(data, list):
+        raise ValueError(f"{path}: proposals must be a JSON list")
+    previous: list[dict[str, Any]] = []
+    for index, row in enumerate(data):
+        if not isinstance(row, dict) or not isinstance(row.get("id"), str):
+            raise ValueError(f"{path}: entry {index} has no proposal id")
+        pits = row.get("source_pits")
+        if pits is not None and (
+            not isinstance(pits, list)
+            or not all(isinstance(item, str) for item in pits)
+        ):
+            raise ValueError(
+                f"{path}: entry {index} source_pits must be a list of strings"
+            )
+        status = row.get("status")
+        if not isinstance(status, str) or not status:
+            raise ValueError(f"{path}: entry {index} status must be a non-empty string")
+        sites = row.get("sites")
+        if not isinstance(sites, list) or not all(
+            isinstance(site, str) for site in sites
+        ):
+            raise ValueError(f"{path}: entry {index} sites must be a list of strings")
+        score = row.get("score")
+        if isinstance(score, bool) or not isinstance(score, (int, float)):
+            raise ValueError(f"{path}: entry {index} score must be a number")
+        for field in ("title", "problem", "proposal", "module"):
+            if not isinstance(row.get(field), str):
+                raise ValueError(f"{path}: entry {index} {field} must be a string")
+        previous.append(row)
+    return previous
+
+
+def _proposal_kind(proposal_id: str) -> str:
+    """Rule family of a proposal id, ignoring an item-schema digest suffix."""
+    if proposal_id.startswith("CAN-AUTO-item-schema"):
+        return "item-schema"
+    return proposal_id
+
+
+def _site_key(proposal: dict[str, Any]) -> tuple[str, ...]:
+    return tuple(sorted(str(site) for site in proposal.get("sites") or []))
+
+
+_OLD_TEXT_FIELDS = ("title", "problem", "proposal", "module")
+
+
+def _merge_proposals(
+    fresh: list[dict[str, Any]], previous: list[dict[str, Any]]
+) -> list[dict[str, Any]]:
+    """Keep the status of known proposals and retain retired ones."""
+    unused = list(previous)
+    merged: list[dict[str, Any]] = []
+    for proposal in fresh:
+        proposal_id = str(proposal["id"])
+        old = next((row for row in unused if str(row["id"]) == proposal_id), None)
+        if old is None:
+            # Legacy ids had no digest; match the same rule against the same sites.
+            old = next(
+                (
+                    row
+                    for row in unused
+                    if _proposal_kind(str(row["id"])) == _proposal_kind(proposal_id)
+                    and _site_key(row) == _site_key(proposal)
+                ),
+                None,
+            )
+        if old is not None:
+            unused.remove(old)
+            proposal["status"] = str(old.get("status") or proposal["status"])
+            proposal["source_pits"] = list(old.get("source_pits") or [])
+            for field in _OLD_TEXT_FIELDS:
+                value = old.get(field)
+                if isinstance(value, str) and value:
+                    proposal[field] = value
+        merged.append(proposal)
+    for old in unused:
+        merged.append(dict(old))
+    merged.sort(key=lambda p: (-float(p.get("score", 0.0)), str(p["id"])))
+    return merged
+
+
 def _report_spider_row(name: str, row: dict[str, Any]) -> str:
     stats = row.get("stats") or {}
     return (
@@ -186,7 +278,12 @@ def _report_spider_row(name: str, row: dict[str, Any]) -> str:
     )
 
 
-def render_report(memory: dict[str, Any], proposals: list[dict[str, Any]]) -> str:
+def render_report(
+    memory: dict[str, Any],
+    proposals: list[dict[str, Any]],
+    *,
+    preserved: int = 0,
+) -> str:
     """Render the human-readable ``REPORT.md``."""
     spiders = memory.get("spiders") or {}
     open_count = sum(1 for p in proposals if p["status"] == "proposed")
@@ -197,7 +294,10 @@ def render_report(memory: dict[str, Any], proposals: list[dict[str, Any]]) -> st
         "",
         f"- runs recorded: **{memory.get('runs', 0)}**",
         f"- spiders: **{len(spiders)}**",
-        f"- proposals: **{len(proposals)}** ({open_count} open)",
+        (
+            f"- proposals: **{len(proposals)}** "
+            f"({open_count} open, {preserved} decided carried over)"
+        ),
         "",
         "## Proposals (ranked)",
         "",
@@ -232,7 +332,10 @@ def _write_json(path: Path, payload: Any) -> None:
 
 
 def evolve(
-    evo_dir: str | Path = "data/evo", *, now: str | None = None
+    evo_dir: str | Path = "data/evo",
+    *,
+    now: str | None = None,
+    force: bool = False,
 ) -> dict[str, Any]:
     """Read signals, then write memory, proposals, and the report."""
     evo_dir = Path(evo_dir)
@@ -240,17 +343,21 @@ def evolve(
     signals = read_signals(evo_dir / SIGNALS_NAME)
     memory = aggregate(signals)
     memory["updated"] = memory["updated"] or now or _now_iso()
-    proposals = detect_proposals(memory)
+    previous = [] if force else _read_proposals(evo_dir / PROPOSALS_NAME)
+    proposals = _merge_proposals(detect_proposals(memory), previous)
+    decided = sum(
+        1 for row in previous if (row.get("status") or "proposed") != "proposed"
+    )
+    report = render_report(memory, proposals, preserved=decided)
     _write_json(evo_dir / MEMORY_NAME, memory)
     _write_json(evo_dir / PROPOSALS_NAME, proposals)
-    (evo_dir / REPORT_NAME).write_text(
-        render_report(memory, proposals), encoding="utf-8"
-    )
+    (evo_dir / REPORT_NAME).write_text(report, encoding="utf-8")
     return {
         "updated": memory["updated"],
         "runs": memory["runs"],
         "spiders": len(memory["spiders"]),
         "proposals": len(proposals),
+        "preserved": decided,
     }
 
 
@@ -263,8 +370,13 @@ def main(argv: list[str] | None = None) -> int:
         "--dir", type=Path, default=Path("data/evo"), help="evolution directory"
     )
     parser.add_argument("--json", action="store_true", help="print the summary as JSON")
+    parser.add_argument(
+        "--force",
+        action="store_true",
+        help="rebuild proposals.json without carrying earlier entries",
+    )
     args = parser.parse_args(argv)
-    summary = evolve(args.dir)
+    summary = evolve(args.dir, force=args.force)
     if args.json:
         print(json.dumps(summary, ensure_ascii=False, sort_keys=True))
     else:

@@ -4,11 +4,14 @@
 
 ## 当前
 
-- 当前 CAN:—(`CAN-012` 已 ship)
-- 下一动作:CAN-013 — `evolve` 重写 `proposals.json` 时保留既有条目的 `status` /
-  `source_pits`,避免首跑清空 5 条 `shipped` 并把已 ship 的 `require_keys` 重新提案
-- 最新门禁(轮 1 后):`pytest 70 passed` / `ruff 27 files already formatted` /
+- 当前 CAN:—(CAN-013 已 approve,待提交)
+- 下一动作:CAN-014 — `_read_proposals` 拒绝重复 id;把 legacy 别名路径纳入二次运行
+  byte 幂等测试(评审轮 4 的 minor)
+- 最新门禁(轮 4 后):`pytest 81 passed` / `ruff 27 files already formatted` /
   `benchmark 4 passed` / `uv build` 成功
+- 数据迁移:`data/evo/proposals.json` 手工补了一条 CAN-005 的 shipped 记录
+  (`CAN-AUTO-item-schema-4554623e`,hnrss+pypi_updates),备份在
+  `data/evo/proposals.json.bak-20261215`;两者都在 .gitignore 内,远端不可见
 - 已知缺口(不阻塞):`crawl(evo=...)` 采集端仍缺,`signals.jsonl` 是静态历史
   (198 runs / 42 spiders);`notes/`、`data/` 不在版本库
 
@@ -35,6 +38,9 @@
 |---|---|---|---|---|---|---|
 | 0 | — | — | 账本初始化,未开始 | — | — | — |
 | 1 | 2026-12-15 | CAN-012 | 新增 `zerg/evo.py` + `tests/test_evo.py`(14 测试):signals→memory/proposals/REPORT,`python -m zerg.evo`;真实 signals 副本烟测 198 runs / 42 spiders / 5 proposals | 70 passed(+14) | clean | approve(同族独立评审,已授权降级);commit+push 见 git log |
+| 2 | 2026-12-15 | CAN-013 | `evolve` 合并旧 `proposals.json`;+4 测试 | 74 passed(+4) | clean | **reject**(2 blocker);未提交,改动留在工作区 |
+| 3 | 2026-12-15 | CAN-013(2) | 遗留 id 别名合并、保留手写字段、类型校验;+5 测试 | 79 passed(+5) | clean | **reject**(hnrss+pypi 集群未覆盖);未提交 |
+| 4 | 2026-12-15 | CAN-013(3) | 补 CAN-005 shipped seed、写前全量校验、幂等测试;+2 测试 | 81 passed(+2) | clean | approve;commit+push 见 git log |
 
 ## Blocked
 
@@ -52,3 +58,18 @@
 - 2026-12-15:评审 approve(5 条 minor 均不阻塞)。其中「`evolve` 覆盖旧
   `proposals.json` 会丢 `shipped` status」立为 CAN-013;feature-reuse 站点并集虚报、
   无 ts 时非确定性、缺 pits 段、采集端缺失留待后续轮。
+- 2026-12-15(轮 2):CAN-013 被 reject。blocker 1:遗留 `CAN-AUTO-item-schema`
+  (无 digest)与新 `-<sha1>` id 对不上,真实副本上同一 cnblogs+solidot 工作被重复
+  proposed;blocker 2:同 id 合并把旧手写 title/problem/proposal/module 全量覆盖
+  (data/ 不可回滚)。minor:`preserved` 口径不稳定、旧字段类型不校验、既有 summary
+  断言被改、缺遗留 id 的二次运行测试。轮 3 全部修掉再送审。
+- 2026-12-15(轮 3):CAN-013 再次 reject。blocker:纯文件迁移只命中 cnblogs+solidot,
+  hnrss+pypi_updates 仍以 proposed 重现(旧 proposals.json 无该集群记录)。按评审给的
+  第二条路径处理:在 `data/evo/proposals.json` 手工补一条 CAN-005 的 shipped 记录
+  (`CAN-AUTO-item-schema-4554623e`),先备份为 `data/evo/proposals.json.bak-20261215`;
+  代码不做站点特例。minor:缺字段会在写盘后抛 KeyError、`preserved` 把缺 status 算已决、
+  既有 summary 断言被削弱、legacy 测试未逐字段断言——全部修掉。
+- 2026-12-15(轮 4):CAN-013 approve。真实 data/evo 新副本首跑:198 runs / 42 spiders /
+  9 proposals / 6 decided carried over,open 只剩 3 条(2 个新 schema 集群 + feature-reuse),
+  已 ship 集群无一以 proposed 重现;二次运行三份产物 byte 相同。评审留下的 minor
+  (重复 id 校验、legacy 别名路径的 byte 幂等测试)立为 CAN-014。

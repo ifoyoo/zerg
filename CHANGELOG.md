@@ -13,6 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `proposals.json`, and `REPORT.md`, with a `python -m zerg.evo` entry point.
   The feature-reuse and item-schema rules only emit clusters seen on at least
   two sites; crawl-side signal collection stays a separate change.
+- `zerg.evo` keeps decided proposal state across runs: an existing `status`,
+  `source_pits`, and hand-written title/problem/proposal/module survive
+  aggregation, legacy `CAN-AUTO-item-schema` ids merge by rule and site set,
+  and `--force` rebuilds from signals only.
 
 ### Fixed
 
