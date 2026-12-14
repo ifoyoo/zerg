@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import json
+import re
 from pathlib import Path
 
 import pytest
 
-from zerg import evo
+from zerg import Response, Spider, crawl, evo
 
 
 def _signal(
@@ -685,3 +686,105 @@ def test_evolve_legacy_alias_is_byte_idempotent(tmp_path: Path):
     proposals = json.loads((evo_dir / "proposals.json").read_text(encoding="utf-8"))
     assert all(p["id"] != "CAN-AUTO-item-schema" for p in proposals)
     assert all(p["status"] == "shipped" for p in proposals)
+
+
+# ── crawl-side signal collection ────────────────────────────────────
+
+
+class _TwoItemSpider(Spider):
+    name = "fixture"
+    start_urls = ["https://ex.com/"]
+    tags = ["test"]
+
+    async def parse(self, response):
+        yield {"title": "a", "url": "https://ex.com/a"}
+        yield {"title": "b", "url": "https://ex.com/b"}
+
+
+class _OnePageFetch:
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *args):
+        return None
+
+    async def fetch(self, request):
+        return Response.from_http(
+            request=request,
+            url=request.url,
+            status=200,
+            headers={"content-type": "text/html"},
+            content=b"<html><body>ok</body></html>",
+            header_encoding="utf-8",
+        )
+
+
+async def test_crawl_evo_writes_signal(tmp_path: Path):
+    out = await crawl(
+        _TwoItemSpider,
+        fetcher=_OnePageFetch(),
+        data_dir=tmp_path / "data",
+        evo=True,
+        evo_dir=tmp_path / "evo",
+    )
+
+    assert out["items"] == 2
+    lines = (tmp_path / "evo" / "signals.jsonl").read_text(encoding="utf-8")
+    signals = [json.loads(line) for line in lines.splitlines()]
+    assert len(signals) == 1
+    signal = signals[0]
+    assert signal["spider"] == "fixture"
+    assert signal["tags"] == ["test"]
+    assert signal["keep"] == "experience"
+    assert signal["features"] == []
+    assert signal["stats"]["items"] == 2
+    assert signal["stats"]["requests"] == 1
+    assert signal["stats"]["items_per_req"] == 2.0
+    assert signal["by_status"] == {"200": 1}
+    assert signal["item_keys"] == {"title": 2, "url": 2}
+    assert signal["failure_samples"] == []
+    assert signal["yield_requests"] == 0
+    assert signal["exception"] is None
+    assert re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", signal["ts"])
+
+
+async def test_crawl_evo_is_opt_in(tmp_path: Path):
+    await crawl(
+        _TwoItemSpider,
+        fetcher=_OnePageFetch(),
+        data_dir=tmp_path / "data",
+        evo_dir=tmp_path / "evo",
+    )
+    assert not (tmp_path / "evo" / "signals.jsonl").exists()
+
+
+async def test_crawl_evo_appends_one_line_per_run(tmp_path: Path):
+    for _ in range(2):
+        await crawl(
+            _TwoItemSpider,
+            fetcher=_OnePageFetch(),
+            data_dir=tmp_path / "data",
+            evo=True,
+            evo_dir=tmp_path / "evo",
+        )
+    lines = (tmp_path / "evo" / "signals.jsonl").read_text(encoding="utf-8")
+    assert len(lines.splitlines()) == 2
+
+
+async def test_evolve_consumes_a_crawl_signal(tmp_path: Path):
+    await crawl(
+        _TwoItemSpider,
+        fetcher=_OnePageFetch(),
+        data_dir=tmp_path / "data",
+        evo=True,
+        evo_dir=tmp_path / "evo",
+    )
+
+    summary = evo.evolve(tmp_path / "evo")
+    memory = json.loads((tmp_path / "evo" / "memory.json").read_text(encoding="utf-8"))
+
+    assert summary["runs"] == 1
+    assert summary["spiders"] == 1
+    assert summary["proposals"] == 0
+    assert memory["spiders"]["fixture"]["item_keys"] == ["title", "url"]
+    assert memory["spiders"]["fixture"]["stats"]["items"] == 2

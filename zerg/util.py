@@ -4,10 +4,16 @@ from __future__ import annotations
 
 import re
 from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlencode, urljoin
 
 _LINK_RE = re.compile(r'<([^>]+)>\s*;\s*rel="?([^",;]+)"?', re.I)
+
+
+def now_iso() -> str:
+    """UTC timestamp in the format evo signals and reports use."""
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def as_int(value: Any, default: int = 0) -> int:

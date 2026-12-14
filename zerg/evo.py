@@ -17,11 +17,12 @@ import argparse
 import hashlib
 import json
 from collections.abc import Iterable
-from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import orjson
+
+from zerg.util import now_iso
 
 SIGNALS_NAME = "signals.jsonl"
 MEMORY_NAME = "memory.json"
@@ -34,10 +35,6 @@ MIN_SITES_FOR_PROPOSAL = 2
 _SCORE_SITES = 3.0
 #: Rule weights: a concrete helper outranks the generic feature histogram.
 RULE_WEIGHTS = {"item-schema": 1.0, "feature-reuse": 0.6}
-
-
-def _now_iso() -> str:
-    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def read_signals(path: str | Path) -> list[dict[str, Any]]:
@@ -302,7 +299,7 @@ def render_report(
     lines = [
         "# zerg evo report",
         "",
-        f"_auto-generated {memory.get('updated') or _now_iso()} — do not edit_",
+        f"_auto-generated {memory.get('updated') or now_iso()} — do not edit_",
         "",
         f"- runs recorded: **{memory.get('runs', 0)}**",
         f"- spiders: **{len(spiders)}**",
@@ -354,7 +351,7 @@ def evolve(
     evo_dir.mkdir(parents=True, exist_ok=True)
     signals = read_signals(evo_dir / SIGNALS_NAME)
     memory = aggregate(signals)
-    memory["updated"] = memory["updated"] or now or _now_iso()
+    memory["updated"] = memory["updated"] or now or now_iso()
     previous = [] if force else _read_proposals(evo_dir / PROPOSALS_NAME)
     proposals = _merge_proposals(detect_proposals(memory), previous)
     decided = sum(

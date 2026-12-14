@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import time
 from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
+from zerg.evo import SIGNALS_NAME
 from zerg.http import Fetch
 from zerg.log import zlog
 from zerg.models import (
@@ -28,9 +30,20 @@ from zerg.pipeline import Pipeline
 from zerg.rate import RateLimiter
 from zerg.scheduler import Scheduler
 from zerg.spider import Spider
-from zerg.util import as_float, as_int
+from zerg.util import as_float, as_int, now_iso
 
 _MISSING = object()
+_SIGNAL_STATS = (
+    "requests",
+    "items",
+    "errors",
+    "filtered",
+    "challenges",
+    "duration_s",
+    "by_reason",
+    "error_rate",
+    "healthy",
+)
 
 
 def _resolve_callback(
@@ -121,6 +134,8 @@ class Engine:
         data_dir: str | Path | None = None,
         observers: Sequence[CrawlObserver] | None = None,
         on_finish: Callable[[Spider, dict[str, Any]], None] | None = None,
+        evo: bool = False,
+        evo_dir: str | Path | None = None,
     ):
         self.spider = spider
         self._pipeline = Pipeline(*(pipelines or []))
@@ -128,6 +143,8 @@ class Engine:
         self._data_dir = Path(data_dir) if data_dir else None
         self._observers = list(observers or [])
         self._on_finish = on_finish
+        self._evo = evo
+        self._evo_dir = Path(evo_dir) if evo_dir else None
 
     async def run(self) -> dict[str, Any]:
         spider = self.spider
@@ -151,6 +168,9 @@ class Engine:
             max_pending=spider.max_pending_requests,
         )
         observers = self._observers
+        self._item_keys: dict[str, int] = {}
+        self._failure_samples: list[str] = []
+        self._yield_requests = 0
         _call_observers(observers, "on_start", spider)
 
         rate = spider.requests_per_second
@@ -171,8 +191,12 @@ class Engine:
 
         async def emit(result: Any, source: str) -> None:
             if isinstance(result, Request):
+                self._yield_requests += 1
                 enqueue_child(result)
             elif isinstance(result, dict):
+                for key in result:
+                    name = str(key)
+                    self._item_keys[name] = self._item_keys.get(name, 0) + 1
                 _call_observers(observers, "on_item", result)
                 if await self._pipeline.process(result, spider) is not None:
                     stats.items += 1
@@ -211,6 +235,8 @@ class Engine:
         async def dispatch_failure(failure: Failure) -> None:
             stats.errors += 1
             stats.bump(failure.reason)
+            if len(self._failure_samples) < 3:
+                self._failure_samples.append(str(failure))
             _call_observers(observers, "on_failure", failure)
             fn = _resolve_callback(spider, failure.request.errback, callbacks)
             if fn is None:
@@ -375,7 +401,35 @@ class Engine:
                 self._on_finish(spider, out)
             except Exception as e:
                 zlog(spider.name, "on_finish failed: %s", e)
+        if self._evo:
+            self._write_signal(out)
         return out
+
+    def _write_signal(self, out: dict[str, Any]) -> None:
+        """Append one evo signal line for this crawl."""
+        stats = {key: out.get(key) for key in _SIGNAL_STATS}
+        requests = as_int(out.get("requests"))
+        items = as_int(out.get("items"))
+        stats["items_per_req"] = round(items / requests, 2) if requests else 0.0
+        signal = {
+            "ts": now_iso(),
+            "spider": self.spider.name,
+            "tags": list(self.spider.tags or []),
+            "features": [],
+            "keep": "experience",
+            "stats": stats,
+            "by_status": out.get("status_counts") or {},
+            "by_host": {},
+            "item_keys": dict(sorted(self._item_keys.items())),
+            "failure_samples": list(self._failure_samples[:3]),
+            "yield_requests": self._yield_requests,
+            "exception": None,
+        }
+        directory = self._evo_dir or Path("data/evo")
+        directory.mkdir(parents=True, exist_ok=True)
+        with (directory / SIGNALS_NAME).open("a", encoding="utf-8") as fh:
+            fh.write(json.dumps(signal, ensure_ascii=False, separators=(",", ":")))
+            fh.write("\n")
 
 
 async def crawl(
@@ -386,6 +440,8 @@ async def crawl(
     data_dir: str | Path | None = None,
     observers: Sequence[CrawlObserver] | None = None,
     on_finish: Callable[[Spider, dict[str, Any]], None] | None = None,
+    evo: bool = False,
+    evo_dir: str | Path | None = None,
 ) -> dict[str, Any]:
     """Run a spider and return crawl statistics."""
     if isinstance(spider, type):
@@ -397,6 +453,8 @@ async def crawl(
         data_dir=data_dir,
         observers=observers,
         on_finish=on_finish,
+        evo=evo,
+        evo_dir=evo_dir,
     )
     return await engine.run()
 
