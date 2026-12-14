@@ -191,9 +191,13 @@ def _read_proposals(path: Path) -> list[dict[str, Any]]:
     if not isinstance(data, list):
         raise ValueError(f"{path}: proposals must be a JSON list")
     previous: list[dict[str, Any]] = []
+    seen: set[str] = set()
     for index, row in enumerate(data):
         if not isinstance(row, dict) or not isinstance(row.get("id"), str):
             raise ValueError(f"{path}: entry {index} has no proposal id")
+        if row["id"] in seen:
+            raise ValueError(f"{path}: duplicate proposal id {row['id']!r}")
+        seen.add(row["id"])
         pits = row.get("source_pits")
         if pits is not None and (
             not isinstance(pits, list)

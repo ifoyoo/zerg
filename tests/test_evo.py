@@ -595,3 +595,54 @@ def test_evolve_rejects_missing_retained_fields_without_writing(tmp_path: Path):
         evo.evolve(evo_dir)
     assert not (evo_dir / "memory.json").exists()
     assert not (evo_dir / "REPORT.md").exists()
+
+
+def test_evolve_rejects_duplicate_proposal_ids(tmp_path: Path):
+    evo_dir = tmp_path / "evo"
+    evo_dir.mkdir()
+    _write_signals(evo_dir, _two_site_signals())
+    _write_proposals(evo_dir, [_proposal(), _proposal()])
+
+    with pytest.raises(ValueError, match="duplicate"):
+        evo.evolve(evo_dir)
+    assert not (evo_dir / "memory.json").exists()
+
+
+def test_evolve_legacy_alias_is_byte_idempotent(tmp_path: Path):
+    evo_dir = tmp_path / "evo"
+    evo_dir.mkdir()
+    _write_signals(
+        evo_dir,
+        [
+            _signal("2026-07-22T00:00:00Z", "hn", item_keys=("title", "url")),
+            _signal("2026-07-22T00:00:01Z", "lobsters", item_keys=("url", "title")),
+        ],
+    )
+    _write_proposals(
+        evo_dir,
+        [
+            _proposal(
+                id="CAN-AUTO-item-schema",
+                sites=["hn", "lobsters"],
+                problem="legacy problem",
+                status="shipped",
+            )
+        ],
+    )
+
+    first_summary = evo.evolve(evo_dir, now="2026-12-15T00:00:00Z")
+    paths = (
+        evo_dir / "memory.json",
+        evo_dir / "proposals.json",
+        evo_dir / "REPORT.md",
+    )
+    first = {path.name: path.read_bytes() for path in paths}
+
+    second_summary = evo.evolve(evo_dir, now="2026-12-15T00:00:00Z")
+    second = {path.name: path.read_bytes() for path in paths}
+
+    assert first == second
+    assert first_summary["preserved"] == second_summary["preserved"] == 1
+    proposals = json.loads((evo_dir / "proposals.json").read_text(encoding="utf-8"))
+    assert all(p["id"] != "CAN-AUTO-item-schema" for p in proposals)
+    assert all(p["status"] == "shipped" for p in proposals)

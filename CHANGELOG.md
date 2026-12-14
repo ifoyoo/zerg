@@ -16,7 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `zerg.evo` keeps decided proposal state across runs: an existing `status`,
   `source_pits`, and hand-written title/problem/proposal/module survive
   aggregation, legacy `CAN-AUTO-item-schema` ids merge by rule and site set,
-  and `--force` rebuilds from signals only.
+  duplicate proposal ids are rejected, and `--force` rebuilds from signals only.
 
 ### Fixed
 

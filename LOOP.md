@@ -4,10 +4,10 @@
 
 ## 当前
 
-- 当前 CAN:—(CAN-013 已 approve,待提交)
-- 下一动作:CAN-014 — `_read_proposals` 拒绝重复 id;把 legacy 别名路径纳入二次运行
-  byte 幂等测试(评审轮 4 的 minor)
-- 最新门禁(轮 4 后):`pytest 81 passed` / `ruff 27 files already formatted` /
+- 当前 CAN:—(CAN-014 已 approve,待提交)
+- 下一动作:CAN-015 — feature-reuse 按 feature 分别归属站点与分数,修轮 1 评审
+  minor(当前把所有共享 feature 的站点并成一坨,2 站实际只有 2 站却按 42 站计数)
+- 最新门禁(轮 5 后):`pytest 83 passed` / `ruff 27 files already formatted` /
   `benchmark 4 passed` / `uv build` 成功
 - 数据迁移:`data/evo/proposals.json` 手工补了一条 CAN-005 的 shipped 记录
   (`CAN-AUTO-item-schema-4554623e`,hnrss+pypi_updates),备份在
@@ -41,6 +41,7 @@
 | 2 | 2026-12-15 | CAN-013 | `evolve` 合并旧 `proposals.json`;+4 测试 | 74 passed(+4) | clean | **reject**(2 blocker);未提交,改动留在工作区 |
 | 3 | 2026-12-15 | CAN-013(2) | 遗留 id 别名合并、保留手写字段、类型校验;+5 测试 | 79 passed(+5) | clean | **reject**(hnrss+pypi 集群未覆盖);未提交 |
 | 4 | 2026-12-15 | CAN-013(3) | 补 CAN-005 shipped seed、写前全量校验、幂等测试;+2 测试 | 81 passed(+2) | clean | approve;commit+push 见 git log |
+| 5 | 2026-12-15 | CAN-014 | 重复 id 守卫 + legacy 别名幂等测试;+2 测试 | 83 passed(+2) | clean | approve;commit+push 见 git log |
 
 ## Blocked
 
@@ -73,3 +74,7 @@
   9 proposals / 6 decided carried over,open 只剩 3 条(2 个新 schema 集群 + feature-reuse),
   已 ship 集群无一以 proposed 重现;二次运行三份产物 byte 相同。评审留下的 minor
   (重复 id 校验、legacy 别名路径的 byte 幂等测试)立为 CAN-014。
+- 2026-12-15(轮 5):CAN-014 approve。门禁 83 passed;真实 data 副本验证重复 id 守卫
+  不误伤(9 条 id 全唯一,二次运行 byte 相同)。评审留一个 corner case:旧文件同时有
+  `CAN-AUTO-item-schema` 与同 sites 的 digest 行时,别名只消费一条、另一条作为退役
+  条目保留(真实 data 不存在此组合)——留作后续 CAN。
