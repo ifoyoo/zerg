@@ -7,6 +7,13 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `zerg.evo` aggregates `data/evo/signals.jsonl` into `memory.json`, a ranked
+  `proposals.json`, and `REPORT.md`, with a `python -m zerg.evo` entry point.
+  The feature-reuse and item-schema rules only emit clusters seen on at least
+  two sites; crawl-side signal collection stays a separate change.
+
 ### Fixed
 
 - The `impersonate` backend imported a curl_cffi error class that no longer
