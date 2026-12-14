@@ -874,59 +874,54 @@ def _write_module(tmp_path: Path, source: str) -> Path:
     return path
 
 
-def test_scan_spider_features_reads_calls(tmp_path: Path):
-    path = _write_module(
-        tmp_path,
-        """
-from zerg import Spider, feed_items, form_body, jsonl, process_jsl_html
+@pytest.mark.parametrize(
+    ("call", "feature"),
+    [
+        ("response.extract_all('.x', {})", "parse.extract_all"),
+        ("response.extract({})", "parse.extract"),
+        ("response.css('.x')", "parse.css"),
+        ("response.css_all('.x')", "parse.css_all"),
+        ("response.css_first('.x')", "parse.css"),
+        ("response.css_attr('.x', 'href')", "parse.css"),
+        ("response.json()", "parse.json"),
+        ("response.follow('/x')", "parse.follow"),
+        ("feed_items('<rss/>')", "extract.feed"),
+        ("embedded_json('<script/>')", "extract.embedded_json"),
+        ("json_ld('<script/>')", "extract.json_ld"),
+        ("process_jsl_html('x')", "jsl.process"),
+        ("solve_go_clearance('x')", "jsl.process"),
+        ("detect_waf('x')", "util.detect_waf"),
+        ("detect_waf_response(None)", "util.detect_waf"),
+        ("form_body({})", "util.form_body"),
+        ("rate_limit_headers({})", "util.rate_limit"),
+        ("strip_jsonp('x')", "extract.jsonp"),
+        ("jsonl()", "pipe.jsonl"),
+        ("require_keys(('a',))", "pipe.require_keys"),
+        ("paginate('x')", "util.paginate"),
+        ("media('x')", "media"),
+    ],
+)
+def test_scan_spider_features_maps_calls(tmp_path: Path, call: str, feature: str):
+    source = f"class S:\n    def parse(self, response):\n        {call}\n"
+    assert evo.scan_spider_features(_write_module(tmp_path, source)) == [feature]
 
-class S(Spider):
-    def parse(self, response):
-        response.extract_all(".row", {"t": "h2"})
-        response.css("h1")
-        response.json()
-        feed_items("<rss/>")
-        form_body({"q": "1"})
-        process_jsl_html("x")
-        jsonl()
-""",
-    )
-    features = evo.scan_spider_features(path)
 
-    assert {
-        "parse.extract_all",
-        "parse.css",
-        "parse.json",
-        "extract.feed",
-        "util.form_body",
-        "jsl.process",
-        "pipe.jsonl",
-    } <= set(features)
-
-
-def test_scan_spider_features_reads_attributes(tmp_path: Path):
-    path = _write_module(
-        tmp_path,
-        """
-from zerg import Spider
-
-class S(Spider):
-    use_impersonate = True
-    delay = 1.5
-    allowed_domains = ["ex.com"]
-    max_depth = 2
-    challenge_statuses = [521]
-""",
-    )
-    features = evo.scan_spider_features(path)
-
-    assert {
-        "http.impersonate",
-        "http.delay",
-        "sched.allowed_domains",
-        "sched.max_depth",
-        "spider.challenge_statuses",
-    } <= set(features)
+@pytest.mark.parametrize(
+    ("assignment", "feature"),
+    [
+        ("use_impersonate = True", "http.impersonate"),
+        ("delay = 1.0", "http.delay"),
+        ("requests_per_second = 2.0", "http.delay"),
+        ("allowed_domains = ['ex.com']", "sched.allowed_domains"),
+        ("max_depth = 2", "sched.max_depth"),
+        ("challenge_statuses = [521]", "spider.challenge_statuses"),
+    ],
+)
+def test_scan_spider_features_maps_attributes(
+    tmp_path: Path, assignment: str, feature: str
+):
+    source = f"class S:\n    {assignment}\n"
+    assert evo.scan_spider_features(_write_module(tmp_path, source)) == [feature]
 
 
 def test_scan_spider_features_rejects_syntax_error(tmp_path: Path):

@@ -4,10 +4,11 @@
 
 ## 当前
 
-- 当前 CAN:—(CAN-018 已 approve,待提交)
-- 下一动作:CAN-019 — 扫描映射补齐:`strip_jsonp → extract.jsonp`(真实 4 个
-  netease spider 会丢该特征);把全部 Call/Attr 映射做成表驱动断言
-- 最新门禁(轮 9 后):`pytest 97 passed` / `ruff 27 files already formatted` /
+- 当前 CAN:—(CAN-019 已 approve,待提交)
+- 下一动作:CAN-020 — `scan_spider_features(..., class_name=...)` 只扫 Spider 类体
+  (模块级 `jsonl()`/`media()` 不再算到 spider 上);engine 传类名;非 UTF-8 源码回落
+  运行时特征;补类作用域/未知类/坏编码 3 个测试
+- 最新门禁(轮 10 后):`pytest 123 passed` / `ruff 27 files already formatted` /
   `benchmark 4 passed` / `uv build` 成功
 - 数据迁移:`data/evo/proposals.json` 手工补了一条 CAN-005 的 shipped 记录
   (`CAN-AUTO-item-schema-4554623e`,hnrss+pypi_updates),备份在
@@ -46,6 +47,7 @@
 | 7 | 2026-12-15 | CAN-016 | `crawl(evo=True)` 追加信号行 + `util.now_iso`;+4 测试 | 89 passed(+4) | clean | approve;commit+push 见 git log |
 | 8 | 2026-12-15 | CAN-017 | 信号换行修复 + bookkeeping 门控;+3 测试 | 92 passed(+3) | clean | approve;commit+push 见 git log |
 | 9 | 2026-12-15 | CAN-018 | AST feature 扫描 + engine 合并;+5 测试 | 97 passed(+5) | clean | approve;commit+push 见 git log |
+| 10 | 2026-12-15 | CAN-019 | 补 strip_jsonp 映射 + 28 参数化用例 | 123 passed(+26) | clean | approve;commit+push 见 git log |
 
 ## Blocked
 
@@ -96,3 +98,6 @@
   只有 4 个 netease spider 缺 `extract.jsonp`(映射漏 `strip_jsonp`),其余一致;
   HN 最新记录 5 个特征完全复现。评审留的 minor(补 strip_jsonp、模块级 vs 类体、
   假阳性、非 UTF-8 回落、映射覆盖)留待后续轮。
+- 2026-12-15(轮 10):CAN-019 approve。42 个 spider 的最新 feature 与历史记录逐条比对,
+  missing 已为空;`_CALL_FEATURES` 22 项 / `_ATTR_FEATURES` 6 项全部有参数化断言,
+  期望值硬编码非自证。评审 minor:同一 feature 的多调用去重没有组合用例,留待后续。

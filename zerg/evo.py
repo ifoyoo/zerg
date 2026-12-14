@@ -72,6 +72,7 @@ _CALL_FEATURES = {
     "json": "parse.json",
     "follow": "parse.follow",
     "feed_items": "extract.feed",
+    "strip_jsonp": "extract.jsonp",
     "embedded_json": "extract.embedded_json",
     "json_ld": "extract.json_ld",
     "process_jsl_html": "jsl.process",
