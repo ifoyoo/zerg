@@ -4,11 +4,10 @@
 
 ## 当前
 
-- 当前 CAN:—(CAN-017 已 approve,待提交)
-- 下一动作:CAN-018 — `scan_spider_features`:AST 扫描 spider 源码,把
-  `extract_all` / `follow` / `feed_items` / `process_jsl_html` / `detect_waf` 等
-  填进 signals 的 `features`,让 feature 直方图对**新**采集生效
-- 最新门禁(轮 8 后):`pytest 92 passed` / `ruff 27 files already formatted` /
+- 当前 CAN:—(CAN-018 已 approve,待提交)
+- 下一动作:CAN-019 — 扫描映射补齐:`strip_jsonp → extract.jsonp`(真实 4 个
+  netease spider 会丢该特征);把全部 Call/Attr 映射做成表驱动断言
+- 最新门禁(轮 9 后):`pytest 97 passed` / `ruff 27 files already formatted` /
   `benchmark 4 passed` / `uv build` 成功
 - 数据迁移:`data/evo/proposals.json` 手工补了一条 CAN-005 的 shipped 记录
   (`CAN-AUTO-item-schema-4554623e`,hnrss+pypi_updates),备份在
@@ -46,6 +45,7 @@
 | 6 | 2026-12-15 | CAN-015 | feature-reuse 改为单 feature 归属 + 直方图;+2 测试 | 85 passed(+2) | clean | approve;commit+push 见 git log |
 | 7 | 2026-12-15 | CAN-016 | `crawl(evo=True)` 追加信号行 + `util.now_iso`;+4 测试 | 89 passed(+4) | clean | approve;commit+push 见 git log |
 | 8 | 2026-12-15 | CAN-017 | 信号换行修复 + bookkeeping 门控;+3 测试 | 92 passed(+3) | clean | approve;commit+push 见 git log |
+| 9 | 2026-12-15 | CAN-018 | AST feature 扫描 + engine 合并;+5 测试 | 97 passed(+5) | clean | approve;commit+push 见 git log |
 
 ## Blocked
 
@@ -92,3 +92,7 @@
 - 2026-12-15(轮 8):CAN-017 approve。独立复验:无尾换行旧文件追加后 `read_signals`
   得 2 行;`evo=False` 下 failure_samples/item_keys/yield_requests 全不更新、无文件;
   evo 开/关返回统计逐键相等。评审留一个并发写竞争窗口(单写者假设)未处理,记入后续。
+- 2026-12-15(轮 9):CAN-018 approve。42 个有历史记录的 spider 逐条比对最新 feature,
+  只有 4 个 netease spider 缺 `extract.jsonp`(映射漏 `strip_jsonp`),其余一致;
+  HN 最新记录 5 个特征完全复现。评审留的 minor(补 strip_jsonp、模块级 vs 类体、
+  假阳性、非 UTF-8 回落、映射覆盖)留待后续轮。

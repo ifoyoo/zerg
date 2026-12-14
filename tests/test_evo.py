@@ -719,7 +719,11 @@ class _OnePageFetch:
         )
 
 
-async def test_crawl_evo_writes_signal(tmp_path: Path):
+async def test_crawl_evo_writes_signal(tmp_path: Path, monkeypatch):
+    module = _write_module(
+        tmp_path, "from zerg import Spider\n\nclass S(Spider):\n    pass\n"
+    )
+    monkeypatch.setattr("zerg.engine.inspect.getsourcefile", lambda cls: str(module))
     out = await crawl(
         _TwoItemSpider,
         fetcher=_OnePageFetch(),
@@ -859,3 +863,109 @@ async def test_crawl_evo_repairs_missing_trailing_newline(tmp_path: Path):
     assert len(signals) == 2
     assert signals[0]["spider"] == "old"
     assert signals[1]["spider"] == "fixture"
+
+
+# ── AST feature scan ────────────────────────────────────────────────
+
+
+def _write_module(tmp_path: Path, source: str) -> Path:
+    path = tmp_path / "spider_mod.py"
+    path.write_text(source, encoding="utf-8")
+    return path
+
+
+def test_scan_spider_features_reads_calls(tmp_path: Path):
+    path = _write_module(
+        tmp_path,
+        """
+from zerg import Spider, feed_items, form_body, jsonl, process_jsl_html
+
+class S(Spider):
+    def parse(self, response):
+        response.extract_all(".row", {"t": "h2"})
+        response.css("h1")
+        response.json()
+        feed_items("<rss/>")
+        form_body({"q": "1"})
+        process_jsl_html("x")
+        jsonl()
+""",
+    )
+    features = evo.scan_spider_features(path)
+
+    assert {
+        "parse.extract_all",
+        "parse.css",
+        "parse.json",
+        "extract.feed",
+        "util.form_body",
+        "jsl.process",
+        "pipe.jsonl",
+    } <= set(features)
+
+
+def test_scan_spider_features_reads_attributes(tmp_path: Path):
+    path = _write_module(
+        tmp_path,
+        """
+from zerg import Spider
+
+class S(Spider):
+    use_impersonate = True
+    delay = 1.5
+    allowed_domains = ["ex.com"]
+    max_depth = 2
+    challenge_statuses = [521]
+""",
+    )
+    features = evo.scan_spider_features(path)
+
+    assert {
+        "http.impersonate",
+        "http.delay",
+        "sched.allowed_domains",
+        "sched.max_depth",
+        "spider.challenge_statuses",
+    } <= set(features)
+
+
+def test_scan_spider_features_rejects_syntax_error(tmp_path: Path):
+    path = _write_module(tmp_path, "def broken(:\n")
+    with pytest.raises(ValueError, match="spider_mod.py"):
+        evo.scan_spider_features(path)
+
+
+def test_spider_runtime_features_from_class_attrs(tmp_path: Path):
+    class RuntimeSpider(Spider):
+        name = "runtime"
+        start_urls = ["https://ex.com/"]
+        delay = 0.5
+        allowed_domains = ["ex.com"]
+        max_depth = 1
+
+    features = evo.spider_runtime_features(RuntimeSpider())
+    assert {"http.delay", "sched.allowed_domains", "sched.max_depth"} <= set(features)
+
+
+async def test_crawl_evo_merges_source_features(tmp_path: Path, monkeypatch):
+    module = _write_module(
+        tmp_path,
+        "from zerg import Spider\n\n"
+        "class S(Spider):\n"
+        "    def parse(self, response):\n"
+        "        response.extract_all('.row', {'t': 'h2'})\n",
+    )
+    monkeypatch.setattr("zerg.engine.inspect.getsourcefile", lambda cls: str(module))
+
+    await crawl(
+        _TwoItemSpider,
+        fetcher=_OnePageFetch(),
+        data_dir=tmp_path / "data",
+        evo=True,
+        evo_dir=tmp_path / "evo",
+    )
+    signal = json.loads(
+        (tmp_path / "evo" / "signals.jsonl").read_text(encoding="utf-8")
+    )
+
+    assert "parse.extract_all" in signal["features"]

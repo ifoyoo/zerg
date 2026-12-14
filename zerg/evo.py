@@ -14,6 +14,7 @@ shipped entry is not proposed again; ``force=True`` rebuilds from signals only.
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import json
 from collections.abc import Iterable
@@ -59,6 +60,93 @@ def read_signals(path: str | Path) -> list[dict[str, Any]]:
             raise ValueError(f"{path}: line {lineno}: signal needs a spider name")
         signals.append(row)
     return signals
+
+
+_CALL_FEATURES = {
+    "extract_all": "parse.extract_all",
+    "extract": "parse.extract",
+    "css": "parse.css",
+    "css_all": "parse.css_all",
+    "css_first": "parse.css",
+    "css_attr": "parse.css",
+    "json": "parse.json",
+    "follow": "parse.follow",
+    "feed_items": "extract.feed",
+    "embedded_json": "extract.embedded_json",
+    "json_ld": "extract.json_ld",
+    "process_jsl_html": "jsl.process",
+    "solve_go_clearance": "jsl.process",
+    "detect_waf": "util.detect_waf",
+    "detect_waf_response": "util.detect_waf",
+    "form_body": "util.form_body",
+    "rate_limit_headers": "util.rate_limit",
+    "jsonl": "pipe.jsonl",
+    "require_keys": "pipe.require_keys",
+    "paginate": "util.paginate",
+    "media": "media",
+}
+
+_ATTR_FEATURES = {
+    "use_impersonate": "http.impersonate",
+    "delay": "http.delay",
+    "requests_per_second": "http.delay",
+    "allowed_domains": "sched.allowed_domains",
+    "max_depth": "sched.max_depth",
+    "challenge_statuses": "spider.challenge_statuses",
+}
+
+
+def _call_name(node: ast.Call) -> str:
+    func = node.func
+    if isinstance(func, ast.Name):
+        return func.id
+    if isinstance(func, ast.Attribute):
+        return func.attr
+    return ""
+
+
+def scan_spider_features(path: str | Path) -> list[str]:
+    """AST-scan a spider module for framework features it uses."""
+    path = Path(path)
+    try:
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+    except SyntaxError as exc:
+        raise ValueError(f"{path}: invalid Python: {exc.msg}") from exc
+    features: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Call):
+            feature = _CALL_FEATURES.get(_call_name(node))
+            if feature:
+                features.add(feature)
+            continue
+        elif isinstance(node, ast.Assign):
+            targets = node.targets
+        elif isinstance(node, ast.AnnAssign):
+            targets = [node.target]
+        else:
+            continue
+        for target in targets:
+            if isinstance(target, ast.Name):
+                feature = _ATTR_FEATURES.get(target.id)
+                if feature:
+                    features.add(feature)
+    return sorted(features)
+
+
+def spider_runtime_features(spider: Any) -> list[str]:
+    """Feature names visible from a spider's class attributes."""
+    features: set[str] = set()
+    if getattr(spider, "delay", 0) or getattr(spider, "requests_per_second", None):
+        features.add("http.delay")
+    if getattr(spider, "use_impersonate", False):
+        features.add("http.impersonate")
+    if getattr(spider, "allowed_domains", None):
+        features.add("sched.allowed_domains")
+    if getattr(spider, "max_depth", None) is not None:
+        features.add("sched.max_depth")
+    if getattr(spider, "challenge_statuses", None):
+        features.add("spider.challenge_statuses")
+    return sorted(features)
 
 
 def _snapshot(row: dict[str, Any]) -> dict[str, Any]:

@@ -3,13 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+import inspect
 import json
 import time
 from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
-from zerg.evo import SIGNALS_NAME
+from zerg.evo import SIGNALS_NAME, scan_spider_features, spider_runtime_features
 from zerg.http import Fetch
 from zerg.log import zlog
 from zerg.models import (
@@ -417,7 +418,7 @@ class Engine:
             "ts": now_iso(),
             "spider": self.spider.name,
             "tags": list(self.spider.tags or []),
-            "features": [],
+            "features": self._features(),
             "keep": "experience",
             "stats": stats,
             "by_status": out.get("status_counts") or {},
@@ -440,6 +441,20 @@ class Engine:
                 fh.write("\n")
             fh.write(json.dumps(signal, ensure_ascii=False, separators=(",", ":")))
             fh.write("\n")
+
+    def _features(self) -> list[str]:
+        """Features from the spider's own source plus its class attributes."""
+        features = set(spider_runtime_features(self.spider))
+        try:
+            source = inspect.getsourcefile(type(self.spider))
+        except (TypeError, OSError):
+            source = None
+        if source:
+            try:
+                features.update(scan_spider_features(source))
+            except OSError as exc:
+                zlog(self.spider.name, "feature scan skipped: %s", exc)
+        return sorted(features)
 
 
 async def crawl(
