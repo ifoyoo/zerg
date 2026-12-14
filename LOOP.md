@@ -4,10 +4,10 @@
 
 ## 当前
 
-- 当前 CAN:—(CAN-014 已 approve,待提交)
-- 下一动作:CAN-015 — feature-reuse 按 feature 分别归属站点与分数,修轮 1 评审
-  minor(当前把所有共享 feature 的站点并成一坨,2 站实际只有 2 站却按 42 站计数)
-- 最新门禁(轮 5 后):`pytest 83 passed` / `ruff 27 files already formatted` /
+- 当前 CAN:—(CAN-015 已 approve,待提交)
+- 下一动作:CAN-016 — `crawl(..., evo=True)` 采集端:每次 crawl 追加一行
+  `signals.jsonl`(stats / by_status / item_keys / tags),默认关,显式 opt-in
+- 最新门禁(轮 6 后):`pytest 85 passed` / `ruff 27 files already formatted` /
   `benchmark 4 passed` / `uv build` 成功
 - 数据迁移:`data/evo/proposals.json` 手工补了一条 CAN-005 的 shipped 记录
   (`CAN-AUTO-item-schema-4554623e`,hnrss+pypi_updates),备份在
@@ -42,6 +42,7 @@
 | 3 | 2026-12-15 | CAN-013(2) | 遗留 id 别名合并、保留手写字段、类型校验;+5 测试 | 79 passed(+5) | clean | **reject**(hnrss+pypi 集群未覆盖);未提交 |
 | 4 | 2026-12-15 | CAN-013(3) | 补 CAN-005 shipped seed、写前全量校验、幂等测试;+2 测试 | 81 passed(+2) | clean | approve;commit+push 见 git log |
 | 5 | 2026-12-15 | CAN-014 | 重复 id 守卫 + legacy 别名幂等测试;+2 测试 | 83 passed(+2) | clean | approve;commit+push 见 git log |
+| 6 | 2026-12-15 | CAN-015 | feature-reuse 改为单 feature 归属 + 直方图;+2 测试 | 85 passed(+2) | clean | approve;commit+push 见 git log |
 
 ## Blocked
 
@@ -78,3 +79,6 @@
   不误伤(9 条 id 全唯一,二次运行 byte 相同)。评审留一个 corner case:旧文件同时有
   `CAN-AUTO-item-schema` 与同 sites 的 digest 行时,别名只消费一条、另一条作为退役
   条目保留(真实 data 不存在此组合)——留作后续 CAN。
+- 2026-12-15(轮 6):CAN-015 approve。干净目录首跑 feature-reuse sites=42 / score=0.6
+  (`http.delay` 42 站,`parse.json` 21 站),直方图与独立重算一致;带旧 proposals 的
+  目录里 sites/score 更新、旧手写文本按 CAN-013 保留(预期交互,非虚报)。

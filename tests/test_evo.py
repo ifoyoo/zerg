@@ -151,6 +151,45 @@ def test_feature_reuse_needs_two_sites():
     assert reuse["score"] == 0.4
 
 
+def test_feature_reuse_does_not_union_sites():
+    signals = [
+        _signal("2026-07-22T00:00:00Z", "a", features=("x",)),
+        _signal("2026-07-22T00:00:01Z", "b", features=("x",)),
+        _signal("2026-07-22T00:00:02Z", "c", features=("y",)),
+        _signal("2026-07-22T00:00:03Z", "d", features=("y",)),
+    ]
+    reuse = next(
+        p
+        for p in evo.detect_proposals(evo.aggregate(signals))
+        if p["id"] == "CAN-AUTO-feature-reuse"
+    )
+
+    assert reuse["sites"] == ["a", "b"]  # tie broken by feature name
+    assert reuse["score"] == 0.4
+    assert "x (2 sites)" in reuse["problem"]
+    assert "y (2 sites)" in reuse["problem"]
+
+
+def test_feature_reuse_uses_the_widest_feature():
+    signals = [
+        _signal("2026-07-22T00:00:00Z", "a", features=("x",)),
+        _signal("2026-07-22T00:00:01Z", "b", features=("x",)),
+        _signal("2026-07-22T00:00:02Z", "c", features=("x",)),
+        _signal("2026-07-22T00:00:03Z", "d", features=("y",)),
+        _signal("2026-07-22T00:00:04Z", "e", features=("y",)),
+    ]
+    reuse = next(
+        p
+        for p in evo.detect_proposals(evo.aggregate(signals))
+        if p["id"] == "CAN-AUTO-feature-reuse"
+    )
+
+    assert reuse["sites"] == ["a", "b", "c"]
+    assert reuse["score"] == 0.6
+    assert "x (3 sites)" in reuse["problem"]
+    assert "y (2 sites)" in reuse["problem"]
+
+
 def test_item_schema_clusters_need_two_sites():
     signals = [
         _signal("2026-07-22T00:00:00Z", "hn", item_keys=("title", "url")),

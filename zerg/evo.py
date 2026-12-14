@@ -110,22 +110,30 @@ def _feature_reuse(spiders: dict[str, dict[str, Any]]) -> dict[str, Any] | None:
     for name, row in spiders.items():
         for feature in row.get("features") or []:
             sites_for.setdefault(str(feature), set()).add(name)
-    shared = sorted(
-        feature
+    shared = {
+        feature: sorted(sites)
         for feature, sites in sites_for.items()
         if len(sites) >= MIN_SITES_FOR_PROPOSAL
-    )
+    }
     if not shared:
         return None
-    sites = sorted({name for feature in shared for name in sites_for[feature]})
+    top_feature, top_sites = min(
+        shared.items(), key=lambda item: (-len(item[1]), item[0])
+    )
+    histogram = ", ".join(
+        f"{feature} ({len(sites)} sites)"
+        for feature, sites in sorted(
+            shared.items(), key=lambda item: (-len(item[1]), item[0])
+        )
+    )
     return {
         "id": "CAN-AUTO-feature-reuse",
         "title": "promote stable extract/nav snippets",
-        "score": _score("feature-reuse", len(sites)),
-        "sites": sites,
+        "score": _score("feature-reuse", len(top_sites)),
+        "sites": list(top_sites),
         "problem": (
-            f"Same helpers used on {len(sites)} spiders; feature histogram: "
-            + ", ".join(shared)
+            f"Most widespread shared helper ({top_feature}) covers "
+            f"{len(top_sites)} spiders; feature histogram: {histogram}"
         ),
         "proposal": (
             "Track the histogram each evolve() and promote the next helper "
