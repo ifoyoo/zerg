@@ -41,7 +41,7 @@ def main(argv: list[str] | None = None) -> int:
         help="Write aggregate stats JSON",
     )
     ap.add_argument(
-        "--evo", action="store_true", help="Record evo signals while running"
+        "--evo", action="store_true", help="Also record evo signals with --keep items"
     )
     ap.add_argument(
         "--evolve", action="store_true", help="Recompute the evo report and exit"
@@ -58,7 +58,7 @@ def main(argv: list[str] | None = None) -> int:
         "--keep",
         choices=("experience", "items"),
         default="experience",
-        help="experience keeps only evo signals; items also writes items.jsonl",
+        help="experience records evo signals; items also writes items.jsonl",
     )
     args = ap.parse_args(argv)
 
@@ -138,7 +138,7 @@ def main(argv: list[str] | None = None) -> int:
             pipelines_factory=pipes,
             data_dir=DATA,
             max_spiders=args.max_spiders,
-            evo=args.evo,
+            evo=args.evo or args.keep == "experience",
             evo_dir=DATA / "evo",
         )
     )

@@ -1251,20 +1251,29 @@ def test_run_cli_keep_experience_and_items(tmp_path: Path, monkeypatch):
     module = _load_run_module()
     monkeypatch.setattr(module, "DATA", tmp_path)
     monkeypatch.setattr(module, "discover", lambda name: {"fixture": _TwoItemSpider})
-    captured = {}
+    real_crawl_many = module.crawl_many
 
     async def fake_crawl_many(selected, **kwargs):
-        captured["pipelines"] = kwargs["pipelines_factory"]()
-        return {}
+        kwargs["fetcher_factory"] = lambda spider: _OnePageFetch()
+        return await real_crawl_many(selected, **kwargs)
 
     monkeypatch.setattr(module, "crawl_many", fake_crawl_many)
+    signals = tmp_path / "evo" / "signals.jsonl"
+    items = tmp_path / "fixture" / "items.jsonl"
 
     assert module.main(["fixture"]) == 0
-    assert captured["pipelines"] == []
+    assert signals.exists()
+    assert not items.exists()
 
     assert module.main(["--keep", "items", "fixture"]) == 0
-    assert len(captured["pipelines"]) == 1
-    assert type(captured["pipelines"][0]).__name__ == "JsonlPipeline"
+    assert items.exists()
+    assert len(signals.read_text(encoding="utf-8").splitlines()) == 1
+
+    assert module.main(["--keep", "items", "--evo", "fixture"]) == 0
+    assert len(signals.read_text(encoding="utf-8").splitlines()) == 2
+    assert items.exists()
+    rows = [json.loads(line) for line in items.read_text(encoding="utf-8").splitlines()]
+    assert rows and rows[0]["title"] == "a"
 
     with pytest.raises(SystemExit):
         module.main(["--keep", "junk", "fixture"])

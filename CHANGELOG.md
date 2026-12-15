@@ -79,8 +79,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
-- `run.py` defaults to `--keep experience`, so it no longer writes
-  `items.jsonl` unless `--keep items` is passed.
+- `run.py` defaults to `--keep experience`: it records evo signals and no
+  longer writes `items.jsonl` unless `--keep items` is passed; `--evo`
+  only adds collection for `--keep items`.
 
 ## [0.2.0] - 2026-07-22
 
