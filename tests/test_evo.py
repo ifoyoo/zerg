@@ -701,6 +701,17 @@ class _TwoItemSpider(Spider):
         yield {"title": "b", "url": "https://ex.com/b"}
 
 
+class _RuntimeSpider(Spider):
+    name = "runtime-fixture"
+    start_urls = ["https://ex.com/"]
+    delay = 0.5
+    allowed_domains = ["ex.com"]
+    max_depth = 1
+
+    async def parse(self, response):
+        yield {"title": "a"}
+
+
 class _OnePageFetch:
     async def __aenter__(self):
         return self
@@ -931,6 +942,16 @@ def test_scan_spider_features_rejects_syntax_error(tmp_path: Path):
         evo.scan_spider_features(path)
 
 
+def test_scan_spider_features_accepts_utf8_bom(tmp_path: Path):
+    path = tmp_path / "bom.py"
+    path.write_bytes(
+        b"\xef\xbb\xbfclass S:\n"
+        b"    def parse(self, response):\n"
+        b"        response.css('.x')\n"
+    )
+    assert evo.scan_spider_features(path, class_name="S") == ["parse.css"]
+
+
 def test_scan_spider_features_scopes_to_one_class(tmp_path: Path):
     path = _write_module(
         tmp_path,
@@ -1003,11 +1024,11 @@ async def test_crawl_evo_merges_source_features(tmp_path: Path, monkeypatch):
 
 async def test_crawl_evo_falls_back_on_undecodable_source(tmp_path: Path, monkeypatch):
     bad = tmp_path / "bad_source.py"
-    bad.write_bytes(b"class _TwoItemSpider:\n    pass  # \xff\xfe\n")
+    bad.write_bytes(b"class _RuntimeSpider:\n    pass  # \xff\xfe\n")
     monkeypatch.setattr("zerg.engine.inspect.getsourcefile", lambda cls: str(bad))
 
     await crawl(
-        _TwoItemSpider,
+        _RuntimeSpider,
         fetcher=_OnePageFetch(),
         data_dir=tmp_path / "data",
         evo=True,
@@ -1017,4 +1038,72 @@ async def test_crawl_evo_falls_back_on_undecodable_source(tmp_path: Path, monkey
         (tmp_path / "evo" / "signals.jsonl").read_text(encoding="utf-8")
     )
 
-    assert signal["features"] == []
+    assert signal["features"] == [
+        "http.delay",
+        "sched.allowed_domains",
+        "sched.max_depth",
+    ]
+
+
+async def test_crawl_evo_falls_back_when_class_is_missing(tmp_path: Path, monkeypatch):
+    module = _write_module(
+        tmp_path,
+        "class Other:\n    def parse(self, response):\n        response.css('.x')\n",
+    )
+    monkeypatch.setattr("zerg.engine.inspect.getsourcefile", lambda cls: str(module))
+
+    await crawl(
+        _RuntimeSpider,
+        fetcher=_OnePageFetch(),
+        data_dir=tmp_path / "data",
+        evo=True,
+        evo_dir=tmp_path / "evo",
+    )
+    signal = json.loads(
+        (tmp_path / "evo" / "signals.jsonl").read_text(encoding="utf-8")
+    )
+
+    assert signal["features"] == [
+        "http.delay",
+        "sched.allowed_domains",
+        "sched.max_depth",
+    ]
+
+
+async def test_crawl_evo_falls_back_when_source_is_missing(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr(
+        "zerg.engine.inspect.getsourcefile",
+        lambda cls: str(tmp_path / "absent.py"),
+    )
+
+    await crawl(
+        _RuntimeSpider,
+        fetcher=_OnePageFetch(),
+        data_dir=tmp_path / "data",
+        evo=True,
+        evo_dir=tmp_path / "evo",
+    )
+    signal = json.loads(
+        (tmp_path / "evo" / "signals.jsonl").read_text(encoding="utf-8")
+    )
+
+    assert signal["features"] == [
+        "http.delay",
+        "sched.allowed_domains",
+        "sched.max_depth",
+    ]
+
+
+async def test_crawl_evo_propagates_invalid_source(tmp_path: Path, monkeypatch):
+    bad = _write_module(tmp_path, "def broken(:\n")
+    monkeypatch.setattr("zerg.engine.inspect.getsourcefile", lambda cls: str(bad))
+
+    with pytest.raises(ValueError, match="invalid Python"):
+        await crawl(
+            _TwoItemSpider,
+            fetcher=_OnePageFetch(),
+            data_dir=tmp_path / "data",
+            evo=True,
+            evo_dir=tmp_path / "evo",
+        )
+    assert not (tmp_path / "evo" / "signals.jsonl").exists()

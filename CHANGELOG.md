@@ -30,6 +30,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A dynamically created spider class no longer aborts `crawl(evo=True)` at
+  the signal step: classes missing from the source fall back to runtime
+  features, and sources with a UTF-8 BOM are read correctly.
 - Evo signal appends repair a missing trailing newline instead of joining
   two JSON objects, and skip item/failure bookkeeping when collection is off.
 - The `impersonate` backend imported a curl_cffi error class that no longer

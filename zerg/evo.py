@@ -38,6 +38,10 @@ _SCORE_SITES = 3.0
 RULE_WEIGHTS = {"item-schema": 1.0, "feature-reuse": 0.6}
 
 
+class UnknownSpiderClass(ValueError):
+    """The requested class is absent from the scanned module."""
+
+
 def read_signals(path: str | Path) -> list[dict[str, Any]]:
     """Read ``signals.jsonl``. Blank lines are skipped; bad lines raise."""
     path = Path(path)
@@ -112,7 +116,7 @@ def scan_spider_features(
     """AST-scan a spider module (or one class) for features it uses."""
     path = Path(path)
     try:
-        tree = ast.parse(path.read_text(encoding="utf-8"))
+        tree = ast.parse(path.read_text(encoding="utf-8-sig"))
     except SyntaxError as exc:
         raise ValueError(f"{path}: invalid Python: {exc.msg}") from exc
     root: ast.AST = tree
@@ -126,7 +130,7 @@ def scan_spider_features(
             None,
         )
         if found is None:
-            raise ValueError(f"{path}: class {class_name!r} not found")
+            raise UnknownSpiderClass(f"{path}: class {class_name!r} not found")
         root = found
     features: set[str] = set()
     for node in ast.walk(root):

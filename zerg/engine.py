@@ -10,7 +10,12 @@ from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
-from zerg.evo import SIGNALS_NAME, scan_spider_features, spider_runtime_features
+from zerg.evo import (
+    SIGNALS_NAME,
+    UnknownSpiderClass,
+    scan_spider_features,
+    spider_runtime_features,
+)
 from zerg.http import Fetch
 from zerg.log import zlog
 from zerg.models import (
@@ -454,7 +459,7 @@ class Engine:
                 features.update(
                     scan_spider_features(source, class_name=type(self.spider).__name__)
                 )
-            except (OSError, UnicodeDecodeError) as exc:
+            except (OSError, UnicodeDecodeError, UnknownSpiderClass) as exc:
                 zlog(self.spider.name, "feature scan skipped: %s", exc)
         return sorted(features)
 

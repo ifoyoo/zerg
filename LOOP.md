@@ -4,10 +4,9 @@
 
 ## 当前
 
-- 当前 CAN:—(CAN-020 已 approve,待提交;CAN-021 改动暂存 /tmp,提交后重放)
-- 下一动作:提交 CAN-020 后重放 CAN-021——`UnknownSpiderClass` 回落、BOM 源码、
-  engine 层 SyntaxError/运行时特征测试
-- 最新门禁(轮 11 后):`pytest 127 passed` / `ruff 27 files already formatted` /
+- 当前 CAN:—(12 轮用完;CAN-021 待提交)
+- 下一动作:汇报本轮结果;剩余 backlog 见「决策与分歧」末尾
+- 最新门禁(轮 12 后):`pytest 131 passed` / `ruff 27 files already formatted` /
   `benchmark 4 passed` / `uv build` 成功
 - 数据迁移:`data/evo/proposals.json` 手工补了一条 CAN-005 的 shipped 记录
   (`CAN-AUTO-item-schema-4554623e`,hnrss+pypi_updates),备份在
@@ -48,6 +47,7 @@
 | 9 | 2026-12-15 | CAN-018 | AST feature 扫描 + engine 合并;+5 测试 | 97 passed(+5) | clean | approve;commit+push 见 git log |
 | 10 | 2026-12-15 | CAN-019 | 补 strip_jsonp 映射 + 28 参数化用例 | 123 passed(+26) | clean | approve;commit+push 见 git log |
 | 11 | 2026-12-15 | CAN-020 | 类作用域扫描 + 坏编码回落;+4 测试 | 127 passed(+4) | clean | approve;提交前拆 CAN-021 时曾被 reject 一次,拆分后重跑 |
+| 12 | 2026-12-15 | CAN-021 | UnknownSpiderClass 回落 + BOM + 运行时特征测试;+4 测试 | 131 passed(+4) | clean | approve;commit+push 见 git log |
 
 ## Blocked
 
@@ -108,3 +108,11 @@
 - 2026-12-15(轮 12):CAN-021 重放并修评审 minor——`UnknownSpiderClass` 回落、
   UTF-8 BOM 源码用 `utf-8-sig` 读取、回落时保留运行时特征、engine 层 SyntaxError
   不静默回落。
+
+## 余下 backlog（12 轮用完时未做）
+
+- `run.py --evolve/--usage/--gc` 接线（文档已承诺，run.py 未实现）
+- `crawl_many` 的 evo 透传（当前只有 `crawl(evo=True)`）
+- 信号并发写竞争窗口（单写者假设，见轮 8 评审）
+- 基类/模块级 helper 里的 feature 不纳入类作用域扫描（见轮 11 评审）
+- `notes/README.md` 的 pit 规则（`detect_pits` / `ERROR_RATE_PIT`）未实现
