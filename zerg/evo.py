@@ -23,7 +23,7 @@ from typing import Any
 
 import orjson
 
-from zerg.util import now_iso
+from zerg.util import as_float, as_int, now_iso
 
 SIGNALS_NAME = "signals.jsonl"
 MEMORY_NAME = "memory.json"
@@ -36,6 +36,8 @@ MIN_SITES_FOR_PROPOSAL = 2
 _SCORE_SITES = 3.0
 #: Rule weights: a concrete helper outranks the generic feature histogram.
 RULE_WEIGHTS = {"item-schema": 1.0, "feature-reuse": 0.6}
+#: Error rate at which a spider earns a health pit.
+ERROR_RATE_PIT = 0.25
 
 
 class UnknownSpiderClass(ValueError):
@@ -400,6 +402,7 @@ def render_report(
     proposals: list[dict[str, Any]],
     *,
     preserved: int = 0,
+    pits: list[dict[str, Any]] | None = None,
 ) -> str:
     """Render the human-readable ``REPORT.md``."""
     spiders = memory.get("spiders") or {}
@@ -431,6 +434,14 @@ def render_report(
             f"- proposal: {proposal['proposal']}",
             "",
         ]
+    if pits:
+        lines += ["## Pits", ""]
+        for pit in pits:
+            lines += [
+                f"- `{pit['id']}` — {pit['symptom']} — "
+                f"sites: {', '.join(pit['sites'])}",
+            ]
+        lines.append("")
     lines += [
         "## Spiders",
         "",
@@ -440,6 +451,34 @@ def render_report(
     lines += [_report_spider_row(name, row) for name, row in spiders.items()]
     lines.append("")
     return "\n".join(lines)
+
+
+def _pit(kind: str, spider: str, symptom: str) -> dict[str, Any]:
+    return {
+        "id": f"PIT-AUTO-{kind}-{spider}",
+        "kind": kind,
+        "sites": [spider],
+        "symptom": symptom,
+        "status": "open",
+    }
+
+
+def detect_pits(memory: dict[str, Any]) -> list[dict[str, Any]]:
+    """Flag per-spider health, challenge, and empty-result pits."""
+    pits: list[dict[str, Any]] = []
+    for name, row in (memory.get("spiders") or {}).items():
+        stats = row.get("stats") or {}
+        error_rate = as_float(stats.get("error_rate"), 0.0)
+        challenges = as_int(stats.get("challenges"))
+        requests = as_int(stats.get("requests"))
+        items = as_int(stats.get("items"))
+        if error_rate >= ERROR_RATE_PIT:
+            pits.append(_pit("health", name, f"error_rate={error_rate:.2f}"))
+        if challenges > 0:
+            pits.append(_pit("challenge", name, f"challenges={challenges}"))
+        if requests > 0 and items == 0 and challenges == 0:
+            pits.append(_pit("empty", name, f"requests={requests} items=0"))
+    return pits
 
 
 def _write_json(path: Path, payload: Any) -> None:
@@ -462,10 +501,11 @@ def evolve(
     memory["updated"] = memory["updated"] or now or now_iso()
     previous = [] if force else _read_proposals(evo_dir / PROPOSALS_NAME)
     proposals = _merge_proposals(detect_proposals(memory), previous)
+    pits = detect_pits(memory)
     decided = sum(
         1 for row in previous if (row.get("status") or "proposed") != "proposed"
     )
-    report = render_report(memory, proposals, preserved=decided)
+    report = render_report(memory, proposals, preserved=decided, pits=pits)
     _write_json(evo_dir / MEMORY_NAME, memory)
     _write_json(evo_dir / PROPOSALS_NAME, proposals)
     (evo_dir / REPORT_NAME).write_text(report, encoding="utf-8")

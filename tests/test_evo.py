@@ -1216,3 +1216,79 @@ def test_run_cli_gc_protects_evo(tmp_path: Path, monkeypatch):
     assert module.main(["--gc"]) == 0
     assert (tmp_path / "evo" / "signals.jsonl").exists()
     assert not (tmp_path / "spider").exists()
+
+
+# ── pits ────────────────────────────────────────────────────────────
+
+
+def _signal_with(**kwargs) -> dict:
+    spider = kwargs.pop("spider", "sick")
+    features = kwargs.pop("features", ())
+    item_keys = kwargs.pop("item_keys", ())
+    signal = _signal(
+        "2026-07-22T00:00:00Z", spider, features=features, item_keys=item_keys
+    )
+    signal["stats"].update(kwargs)
+    return signal
+
+
+def test_detect_pits_flags_health_challenge_and_empty():
+    signals = [
+        _signal_with(spider="sick", error_rate=0.5, errors=1),
+        _signal_with(spider="walled", challenges=6),
+        _signal_with(spider="empty", requests=5, items=0),
+        _signal_with(spider="ok", items=3),
+    ]
+    pits = evo.detect_pits(evo.aggregate(signals))
+    by_id = {pit["id"]: pit for pit in pits}
+
+    assert set(by_id) == {
+        "PIT-AUTO-health-sick",
+        "PIT-AUTO-challenge-walled",
+        "PIT-AUTO-empty-empty",
+    }
+    assert by_id["PIT-AUTO-health-sick"]["kind"] == "health"
+    assert by_id["PIT-AUTO-health-sick"]["sites"] == ["sick"]
+    assert by_id["PIT-AUTO-health-sick"]["status"] == "open"
+    assert "0.50" in by_id["PIT-AUTO-health-sick"]["symptom"]
+    assert by_id["PIT-AUTO-challenge-walled"]["symptom"] == "challenges=6"
+    assert by_id["PIT-AUTO-empty-empty"]["symptom"] == "requests=5 items=0"
+
+
+def test_evolve_report_lists_pits(tmp_path: Path):
+    evo_dir = tmp_path / "evo"
+    evo_dir.mkdir()
+    _write_signals(
+        evo_dir,
+        [
+            _signal_with(spider="sick", error_rate=0.5, errors=1),
+            _signal_with(spider="hn", features=("x",)),
+            _signal_with(spider="lobsters", features=("x",)),
+        ],
+    )
+
+    evo.evolve(evo_dir, now="2026-12-15T00:00:00Z")
+    report = (evo_dir / "REPORT.md").read_text(encoding="utf-8")
+
+    assert "## Pits" in report
+    assert "PIT-AUTO-health-sick" in report
+    assert "error_rate=0.50" in report
+    assert "CAN-AUTO-feature-reuse" in report
+    assert report.index("CAN-AUTO-feature-reuse") < report.index("## Pits")
+
+
+def test_detect_pits_error_rate_boundary():
+    def ids(rate) -> set[str]:
+        signal = _signal_with(spider="s", error_rate=rate)
+        return {pit["id"] for pit in evo.detect_pits(evo.aggregate([signal]))}
+
+    assert "PIT-AUTO-health-s" not in ids(0.249999)
+    assert "PIT-AUTO-health-s" in ids(0.25)
+    assert "PIT-AUTO-health-s" in ids("0.5")
+    assert "PIT-AUTO-health-s" not in ids("junk")
+
+
+def test_detect_pits_allows_multiple_per_spider():
+    signal = _signal_with(spider="bad", error_rate=0.5, challenges=2)
+    ids = [pit["id"] for pit in evo.detect_pits(evo.aggregate([signal]))]
+    assert ids == ["PIT-AUTO-health-bad", "PIT-AUTO-challenge-bad"]

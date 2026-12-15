@@ -26,6 +26,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   two sites; crawl-side signal collection stays a separate change.
 - `zerg.evo` reports the widest shared feature's sites and a per-feature
   histogram instead of a misleading site union.
+- `zerg.evo` flags per-spider health, challenge, and empty-result pits in
+  `REPORT.md` (`detect_pits`, error rate at 0.25 or above).
 - `zerg.evo` keeps decided proposal state across runs: an existing `status`,
   `source_pits`, and hand-written title/problem/proposal/module survive
   aggregation, legacy `CAN-AUTO-item-schema` ids merge by rule and site set,
