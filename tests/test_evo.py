@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import re
+from concurrent.futures import ThreadPoolExecutor
 from importlib import util as importlib_util
 from pathlib import Path
 
@@ -876,6 +877,52 @@ async def test_crawl_evo_repairs_missing_trailing_newline(tmp_path: Path):
     assert len(signals) == 2
     assert signals[0]["spider"] == "old"
     assert signals[1]["spider"] == "fixture"
+
+
+def test_append_signal_writes_one_line(tmp_path: Path):
+    path = tmp_path / "evo" / "signals.jsonl"
+    evo.append_signal(path, {"spider": "a"})
+    evo.append_signal(path, {"spider": "b"})
+
+    signals = evo.read_signals(path)
+    assert [signal["spider"] for signal in signals] == ["a", "b"]
+
+
+def test_append_signal_repairs_missing_newline(tmp_path: Path):
+    path = tmp_path / "signals.jsonl"
+    path.write_text('{"spider": "old"}', encoding="utf-8")
+
+    evo.append_signal(path, {"spider": "new"})
+
+    signals = evo.read_signals(path)
+    assert [signal["spider"] for signal in signals] == ["old", "new"]
+
+
+def test_append_signal_without_fcntl_falls_back(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr("zerg.evo.fcntl", None)
+    path = tmp_path / "signals.jsonl"
+
+    evo.append_signal(path, {"spider": "a"})
+    evo.append_signal(path, {"spider": "b"})
+
+    assert [signal["spider"] for signal in evo.read_signals(path)] == ["a", "b"]
+
+
+def test_append_signal_is_thread_safe(tmp_path: Path):
+    path = tmp_path / "signals.jsonl"
+
+    def worker(index: int) -> None:
+        for run in range(25):
+            evo.append_signal(path, {"spider": f"s{index}-{run}"})
+
+    with ThreadPoolExecutor(max_workers=8) as pool:
+        list(pool.map(worker, range(8)))
+
+    signals = evo.read_signals(path)
+    assert len(signals) == 200
+    assert {signal["spider"] for signal in signals} == {
+        f"s{index}-{run}" for index in range(8) for run in range(25)
+    }
 
 
 # ── AST feature scan ────────────────────────────────────────────────

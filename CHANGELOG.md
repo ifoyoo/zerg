@@ -37,6 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Evo signal appends serialize writers with a POSIX `flock` and write the
+  whole line in one call; readers take a shared lock.
 - A dynamically created spider class no longer aborts `crawl(evo=True)` at
   the signal step: classes missing from the source fall back to runtime
   features, and sources with a UTF-8 BOM are read correctly.

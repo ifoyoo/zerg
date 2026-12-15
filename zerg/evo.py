@@ -17,6 +17,7 @@ import argparse
 import ast
 import hashlib
 import json
+import os
 from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
@@ -24,6 +25,11 @@ from typing import Any
 import orjson
 
 from zerg.util import as_float, as_int, now_iso
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - Windows
+    fcntl = None
 
 SIGNALS_NAME = "signals.jsonl"
 MEMORY_NAME = "memory.json"
@@ -45,12 +51,23 @@ class UnknownSpiderClass(ValueError):
 
 
 def read_signals(path: str | Path) -> list[dict[str, Any]]:
-    """Read ``signals.jsonl``. Blank lines are skipped; bad lines raise."""
+    """Read ``signals.jsonl``. Blank lines are skipped; bad lines raise.
+
+    POSIX takes a shared ``flock`` while reading; other platforms read unlocked.
+    """
     path = Path(path)
     if not path.exists():
         return []
+    with path.open("rb") as fh:
+        if fcntl is not None:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_SH)
+        try:
+            text = fh.read().decode("utf-8")
+        finally:
+            if fcntl is not None:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
     signals: list[dict[str, Any]] = []
-    for lineno, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+    for lineno, line in enumerate(text.splitlines(), 1):
         text = line.strip()
         if not text:
             continue
@@ -66,6 +83,33 @@ def read_signals(path: str | Path) -> list[dict[str, Any]]:
             raise ValueError(f"{path}: line {lineno}: signal needs a spider name")
         signals.append(row)
     return signals
+
+
+def append_signal(path: str | Path, signal: dict[str, Any]) -> None:
+    """Append one signal line, serializing writers where the platform allows.
+
+    POSIX takes an exclusive ``flock`` around the append. Without ``fcntl``
+    (e.g. Windows) the line is still written in one ``O_APPEND`` call, but
+    cross-process atomicity is not guaranteed.
+    """
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    line = json.dumps(signal, ensure_ascii=False, separators=(",", ":")).encode("utf-8")
+    with path.open("a+b") as fh:
+        if fcntl is not None:
+            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        try:
+            fh.seek(0, os.SEEK_END)
+            prefix = b""
+            if fh.tell():
+                fh.seek(-1, os.SEEK_END)
+                if fh.read(1) != b"\n":
+                    prefix = b"\n"
+            fh.write(prefix + line + b"\n")
+            fh.flush()
+        finally:
+            if fcntl is not None:
+                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
 
 
 _CALL_FEATURES = {

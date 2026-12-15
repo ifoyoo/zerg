@@ -4,10 +4,10 @@
 
 ## 当前
 
-- 当前 CAN:—(CAN-026 已 approve,待提交;本轮暂无高价值 backlog)
-- 下一动作:汇报;余下 backlog:信号并发写(单写者假设)、跨模块基类 feature、
-  继承边界测试(多级/循环/重名)——均属加固/覆盖,不是功能缺口
-- 最新门禁(轮 17 后):`pytest 143 passed` / `ruff 27 files already formatted` /
+- 当前 CAN:—(CAN-027 已 approve,待提交)
+- 下一动作:CAN-028 — 致命 crawl 也写一行信号(finally/except 路径,exception 字段
+  不再恒为 None);之后只剩跨模块基类与继承边界测试
+- 最新门禁(轮 18 后):`pytest 147 passed` / `ruff 27 files already formatted` /
   `benchmark 4 passed` / `uv build` 成功
 - 数据迁移:`data/evo/proposals.json` 手工补了一条 CAN-005 的 shipped 记录
   (`CAN-AUTO-item-schema-4554623e`,hnrss+pypi_updates),备份在
@@ -54,6 +54,7 @@
 | 15 | 2026-12-15 | CAN-024 | 类扫描跟随同模块基类;+2 测试 | 142 passed(+2) | clean | approve;commit+push 见 git log |
 | 16 | 2026-12-15 | CAN-025 | run.py --keep {experience,items},默认 experience;+1 测试 | 143 passed(+1) | clean | approve;默认不再写 items.jsonl,记入 Changed;commit+push 见 git log |
 | 17 | 2026-12-15 | CAN-026 | experience 自动开 evo + 落盘断言替换类名断言 | 143 passed | clean | approve;默认 experience 写 signals,记入 Changed;commit+push 见 git log |
+| 18 | 2026-12-15 | CAN-027 | append_signal(flock + 单次写,读侧共享锁);+4 测试 | 147 passed(+4) | clean | approve;commit+push 见 git log |
 
 ## Blocked
 
@@ -140,3 +141,8 @@
   (对齐文档),`--keep items` 正交;测试改成 fake fetcher 端到端,断言 items.jsonl /
   signals.jsonl 四种组合的落盘,不再依赖类名。评审 minor(--evo help 文案、items
   组合仍存在断言)已在本轮补掉。
+- 2026-12-15(轮 18):CAN-027 approve。`append_signal` 用 POSIX `flock(LOCK_EX)`
+  包住「末字节探测 + 单次 write + flush」,读侧 `LOCK_SH`;无 fcntl 平台退回单次
+  O_APPEND 写(docstring 写明不保证跨进程原子性)。8 线程 × 25 次后 200 行全可解析,
+  fcntl=None 回落也有测试。评审建议的跨进程 multiprocessing 用例未加(本机 4 进程
+  手工验证 200 行通过),留作后续。

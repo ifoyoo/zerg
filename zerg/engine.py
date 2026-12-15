@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import asyncio
 import inspect
-import json
 import time
 from collections.abc import Callable, Iterable, Sequence
 from pathlib import Path
@@ -13,6 +12,7 @@ from typing import Any, Protocol, runtime_checkable
 from zerg.evo import (
     SIGNALS_NAME,
     UnknownSpiderClass,
+    append_signal,
     scan_spider_features,
     spider_runtime_features,
 )
@@ -434,18 +434,7 @@ class Engine:
             "exception": None,
         }
         directory = self._evo_dir or Path("data/evo")
-        directory.mkdir(parents=True, exist_ok=True)
-        path = directory / SIGNALS_NAME
-        needs_newline = False
-        if path.exists() and path.stat().st_size:
-            with path.open("rb") as fh:
-                fh.seek(-1, 2)
-                needs_newline = fh.read(1) != b"\n"
-        with path.open("a", encoding="utf-8") as fh:
-            if needs_newline:
-                fh.write("\n")
-            fh.write(json.dumps(signal, ensure_ascii=False, separators=(",", ":")))
-            fh.write("\n")
+        append_signal(directory / SIGNALS_NAME, signal)
 
     def _features(self) -> list[str]:
         """Features from the spider's own source plus its class attributes."""
