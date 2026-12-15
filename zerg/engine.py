@@ -501,6 +501,8 @@ async def crawl_many(
     max_spiders: int = 3,
     observers_factory: Callable[[Spider], Iterable[CrawlObserver]] | None = None,
     observers: Sequence[CrawlObserver] | None = None,
+    evo: bool = False,
+    evo_dir: str | Path | None = None,
 ) -> dict[str, dict[str, Any]]:
     """Run spiders with bounded parallelism and isolated failures."""
     sem = asyncio.Semaphore(max(1, max_spiders))
@@ -530,6 +532,8 @@ async def crawl_many(
                         pipelines=pipes,
                         data_dir=dd,
                         observers=obs,
+                        evo=evo,
+                        evo_dir=evo_dir,
                     )
                 else:
                     fetcher = fetcher_factory(spider)
@@ -540,6 +544,8 @@ async def crawl_many(
                             fetcher=fetcher,
                             data_dir=dd,
                             observers=obs,
+                            evo=evo,
+                            evo_dir=evo_dir,
                         )
                 results[name] = st
             except Exception as e:

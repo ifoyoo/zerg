@@ -4,9 +4,10 @@
 
 ## 当前
 
-- 当前 CAN:—(12 轮用完;CAN-021 待提交)
-- 下一动作:汇报本轮结果;剩余 backlog 见「决策与分歧」末尾
-- 最新门禁(轮 12 后):`pytest 131 passed` / `ruff 27 files already formatted` /
+- 当前 CAN:—(CAN-022 已 approve,待提交)
+- 下一动作:CAN-023 — `detect_pits` / REPORT 的 `## Pits` 段(error_rate ≥ 0.25、
+  challenge 簇、有请求 0 items)
+- 最新门禁(轮 13 后):`pytest 136 passed` / `ruff 27 files already formatted` /
   `benchmark 4 passed` / `uv build` 成功
 - 数据迁移:`data/evo/proposals.json` 手工补了一条 CAN-005 的 shipped 记录
   (`CAN-AUTO-item-schema-4554623e`,hnrss+pypi_updates),备份在
@@ -48,6 +49,7 @@
 | 10 | 2026-12-15 | CAN-019 | 补 strip_jsonp 映射 + 28 参数化用例 | 123 passed(+26) | clean | approve;commit+push 见 git log |
 | 11 | 2026-12-15 | CAN-020 | 类作用域扫描 + 坏编码回落;+4 测试 | 127 passed(+4) | clean | approve;提交前拆 CAN-021 时曾被 reject 一次,拆分后重跑 |
 | 12 | 2026-12-15 | CAN-021 | UnknownSpiderClass 回落 + BOM + 运行时特征测试;+4 测试 | 131 passed(+4) | clean | approve;commit+push 见 git log |
+| 13 | 2026-12-15 | CAN-022 | crawl_many evo 透传 + run.py --evo/--evolve/--usage/--gc;+5 测试 | 136 passed(+5) | clean | approve;gc 曾删 data/evo 被 reject,修 protect 后通过;commit+push 见 git log |
 
 ## Blocked
 
@@ -111,8 +113,10 @@
 
 ## 余下 backlog（12 轮用完时未做）
 
-- `run.py --evolve/--usage/--gc` 接线（文档已承诺，run.py 未实现）
-- `crawl_many` 的 evo 透传（当前只有 `crawl(evo=True)`）
 - 信号并发写竞争窗口（单写者假设，见轮 8 评审）
 - 基类/模块级 helper 里的 feature 不纳入类作用域扫描（见轮 11 评审）
 - `notes/README.md` 的 pit 规则（`detect_pits` / `ERROR_RATE_PIT`）未实现
+- 2026-12-15(轮 13):CAN-022 approve。`crawl_many` 两分支均透传 evo;run.py
+  `--evo`/`--evolve`/`--usage`/`--gc` 可用。评审首轮 reject:`--gc` 默认策略会连
+  `data/evo` 一起删(GCPolicy 未传 protect),已加 `protect=("evo",)` 并用
+  max_spider_bytes=0 的压力测试钉住;真实 `--usage` / `--gc --dry-run` 烟测通过。

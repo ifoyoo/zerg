@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import json
 import re
+from importlib import util as importlib_util
 from pathlib import Path
 
 import pytest
 
-from zerg import Response, Spider, crawl, evo
+from zerg import Response, Spider, crawl, crawl_many, evo
 
 
 def _signal(
@@ -1107,3 +1108,111 @@ async def test_crawl_evo_propagates_invalid_source(tmp_path: Path, monkeypatch):
             evo_dir=tmp_path / "evo",
         )
     assert not (tmp_path / "evo" / "signals.jsonl").exists()
+
+
+# ── crawl_many and run.py wiring ────────────────────────────────────
+
+
+class _OtherSpider(Spider):
+    name = "other"
+    start_urls = ["https://ex.com/"]
+
+    async def parse(self, response):
+        yield {"title": "z"}
+
+
+async def test_crawl_many_passes_evo_to_each_spider(tmp_path: Path):
+    results = await crawl_many(
+        [_TwoItemSpider, _OtherSpider],
+        fetcher_factory=lambda spider: _OnePageFetch(),
+        data_dir=tmp_path / "data",
+        evo=True,
+        evo_dir=tmp_path / "evo",
+    )
+
+    assert set(results) == {"fixture", "other"}
+    lines = (tmp_path / "evo" / "signals.jsonl").read_text(encoding="utf-8")
+    signals = [json.loads(line) for line in lines.splitlines()]
+    assert len(signals) == 2
+    assert {signal["spider"] for signal in signals} == {"fixture", "other"}
+
+
+async def test_crawl_many_passes_evo_without_factory(tmp_path: Path, monkeypatch):
+    monkeypatch.setattr("zerg.engine._build_fetcher", lambda spider: _OnePageFetch())
+
+    results = await crawl_many(
+        [_TwoItemSpider, _OtherSpider],
+        data_dir=tmp_path / "data",
+        evo=True,
+        evo_dir=tmp_path / "evo",
+    )
+
+    assert set(results) == {"fixture", "other"}
+    lines = (tmp_path / "evo" / "signals.jsonl").read_text(encoding="utf-8")
+    assert len(lines.splitlines()) == 2
+
+
+def _load_run_module():
+    path = Path(__file__).resolve().parents[1] / "run.py"
+    spec = importlib_util.spec_from_file_location("zerg_run_under_test", path)
+    assert spec is not None and spec.loader is not None
+    module = importlib_util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def test_run_cli_usage_evolve_gc(tmp_path: Path, monkeypatch, capsys):
+    module = _load_run_module()
+    monkeypatch.setattr(module, "DATA", tmp_path)
+    evo_dir = tmp_path / "evo"
+    evo_dir.mkdir()
+    _write_signals(evo_dir, [_signal("2026-07-22T00:00:00Z", "hn")])
+
+    assert module.main(["--usage"]) == 0
+    assert "[异虫.store]" in capsys.readouterr().out
+
+    assert module.main(["--evolve"]) == 0
+    evolve_out = capsys.readouterr().out
+    assert "[zerg.evo]" in evolve_out
+    assert "runs=1" in evolve_out
+
+    assert module.main(["--gc", "--dry-run"]) == 0
+    assert "[zerg.gc]" in capsys.readouterr().out
+
+
+def test_run_cli_evo_flag_reaches_crawl_many(tmp_path: Path, monkeypatch):
+    module = _load_run_module()
+    monkeypatch.setattr(module, "DATA", tmp_path)
+    captured = {}
+
+    async def fake_crawl_many(selected, **kwargs):
+        captured.update(kwargs)
+        return {}
+
+    monkeypatch.setattr(module, "discover", lambda name: {"fixture": _TwoItemSpider})
+    monkeypatch.setattr(module, "crawl_many", fake_crawl_many)
+
+    assert module.main(["--evo", "fixture"]) == 0
+    assert captured["evo"] is True
+    assert captured["evo_dir"] == tmp_path / "evo"
+
+
+def test_run_cli_gc_protects_evo(tmp_path: Path, monkeypatch):
+    module = _load_run_module()
+    monkeypatch.setattr(module, "DATA", tmp_path)
+    real_policy = module.GCPolicy
+    monkeypatch.setattr(
+        module,
+        "GCPolicy",
+        lambda **kwargs: real_policy(max_spider_bytes=0, **kwargs),
+    )
+    (tmp_path / "evo").mkdir()
+    (tmp_path / "evo" / "signals.jsonl").write_text(
+        '{"spider": "x"}\n', encoding="utf-8"
+    )
+    (tmp_path / "spider").mkdir()
+    (tmp_path / "spider" / "data.txt").write_text("x", encoding="utf-8")
+
+    assert module.main(["--gc"]) == 0
+    assert (tmp_path / "evo" / "signals.jsonl").exists()
+    assert not (tmp_path / "spider").exists()

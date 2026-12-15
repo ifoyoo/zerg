@@ -20,12 +20,14 @@ import sys
 from pathlib import Path
 
 from zerg import crawl_many, discover, jsonl
+from zerg.evo import evolve
+from zerg.store import GCPolicy, gc, human_bytes, print_usage
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "data"
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description="zerg multi-spider runner")
     ap.add_argument("names", nargs="*", help="Spider names to run")
     ap.add_argument("--all", action="store_true", help="Run all discovered spiders")
@@ -38,7 +40,46 @@ def main() -> int:
         default=DATA / "run_report.json",
         help="Write aggregate stats JSON",
     )
-    args = ap.parse_args()
+    ap.add_argument(
+        "--evo", action="store_true", help="Record evo signals while running"
+    )
+    ap.add_argument(
+        "--evolve", action="store_true", help="Recompute the evo report and exit"
+    )
+    ap.add_argument(
+        "--usage", action="store_true", help="Show data disk usage and exit"
+    )
+    ap.add_argument("--gc", action="store_true", help="Prune the data root and exit")
+    ap.add_argument("--dry-run", action="store_true", help="With --gc: report only")
+    ap.add_argument(
+        "--media-only", action="store_true", help="With --gc: purge media only"
+    )
+    args = ap.parse_args(argv)
+
+    if args.evolve:
+        summary = evolve(DATA / "evo")
+        print(
+            f"[zerg.evo] runs={summary['runs']} spiders={summary['spiders']} "
+            f"proposals={summary['proposals']} → {DATA / 'evo'}"
+        )
+        return 0
+    if args.usage:
+        print_usage(DATA)
+        return 0
+    if args.gc:
+        result = gc(
+            DATA,
+            GCPolicy(
+                dry_run=args.dry_run,
+                media_only=args.media_only,
+                protect=("evo",),
+            ),
+        )
+        print(
+            f"[zerg.gc] dry_run={result.dry_run} "
+            f"freed≈{human_bytes(result.freed)} removed={len(result.removed)}"
+        )
+        return 0
 
     sys.path.insert(0, str(ROOT))
     spiders = discover("spiders")
@@ -89,6 +130,8 @@ def main() -> int:
             pipelines_factory=pipes,
             data_dir=DATA,
             max_spiders=args.max_spiders,
+            evo=args.evo,
+            evo_dir=DATA / "evo",
         )
     )
 
