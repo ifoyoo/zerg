@@ -121,37 +121,45 @@ def scan_spider_features(
         tree = ast.parse(path.read_text(encoding="utf-8-sig"))
     except SyntaxError as exc:
         raise ValueError(f"{path}: invalid Python: {exc.msg}") from exc
-    root: ast.AST = tree
+    roots: list[ast.AST] = [tree]
     if class_name is not None:
-        found = next(
-            (
-                node
-                for node in ast.walk(tree)
-                if isinstance(node, ast.ClassDef) and node.name == class_name
-            ),
-            None,
-        )
+        classes = {
+            node.name: node for node in ast.walk(tree) if isinstance(node, ast.ClassDef)
+        }
+        found = classes.get(class_name)
         if found is None:
             raise UnknownSpiderClass(f"{path}: class {class_name!r} not found")
-        root = found
+        roots = []
+        seen: set[str] = set()
+        stack = [found]
+        while stack:
+            node = stack.pop()
+            if node.name in seen:
+                continue
+            seen.add(node.name)
+            roots.append(node)
+            for base in node.bases:
+                if isinstance(base, ast.Name) and base.id in classes:
+                    stack.append(classes[base.id])
     features: set[str] = set()
-    for node in ast.walk(root):
-        if isinstance(node, ast.Call):
-            feature = _CALL_FEATURES.get(_call_name(node))
-            if feature:
-                features.add(feature)
-            continue
-        elif isinstance(node, ast.Assign):
-            targets = node.targets
-        elif isinstance(node, ast.AnnAssign):
-            targets = [node.target]
-        else:
-            continue
-        for target in targets:
-            if isinstance(target, ast.Name):
-                feature = _ATTR_FEATURES.get(target.id)
+    for root in roots:
+        for node in ast.walk(root):
+            if isinstance(node, ast.Call):
+                feature = _CALL_FEATURES.get(_call_name(node))
                 if feature:
                     features.add(feature)
+                continue
+            elif isinstance(node, ast.Assign):
+                targets = node.targets
+            elif isinstance(node, ast.AnnAssign):
+                targets = [node.target]
+            else:
+                continue
+            for target in targets:
+                if isinstance(target, ast.Name):
+                    feature = _ATTR_FEATURES.get(target.id)
+                    if feature:
+                        features.add(feature)
     return sorted(features)
 
 

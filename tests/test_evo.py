@@ -987,6 +987,35 @@ def test_scan_spider_features_dedupes_shared_feature(tmp_path: Path):
     assert evo.scan_spider_features(path, class_name="S") == ["jsl.process"]
 
 
+def test_scan_spider_features_follows_local_base_classes(tmp_path: Path):
+    path = _write_module(
+        tmp_path,
+        "class Base(Spider):\n"
+        "    def parse(self, response):\n"
+        "        response.css('.x')\n"
+        "\n"
+        "class Site(Base):\n"
+        "    def parse(self, response):\n"
+        "        response.json()\n",
+    )
+
+    assert evo.scan_spider_features(path, class_name="Site") == [
+        "parse.css",
+        "parse.json",
+    ]
+
+
+def test_scan_spider_features_ignores_unknown_bases(tmp_path: Path):
+    path = _write_module(
+        tmp_path,
+        "class Site(UnknownBase):\n"
+        "    def parse(self, response):\n"
+        "        response.css('.x')\n",
+    )
+
+    assert evo.scan_spider_features(path, class_name="Site") == ["parse.css"]
+
+
 def test_spider_runtime_features_from_class_attrs(tmp_path: Path):
     class RuntimeSpider(Spider):
         name = "runtime"

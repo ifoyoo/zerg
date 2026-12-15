@@ -14,6 +14,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   with the spider's class attributes in each signal (including
   `strip_jsonp` → `extract.jsonp`; undecodable or missing sources fall
   back to runtime features).
+- Feature scans follow same-module base classes, so helpers used in a local
+  shared spider base show up on subclasses.
 - `crawl(..., evo=True)` appends one signal line per run to
   `data/evo/signals.jsonl` (or `evo_dir`), so `zerg.evo` can aggregate
   live crawls. Collection is opt-in; `evo=False` is the default.
