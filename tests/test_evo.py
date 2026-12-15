@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 from concurrent.futures import ThreadPoolExecutor
@@ -850,6 +851,36 @@ class _BadOpenPipeline:
 
     async def close(self, spider):
         return None
+
+
+async def test_crawl_evo_cancel_is_not_masked_by_close_error(tmp_path: Path):
+    started = asyncio.Event()
+
+    class _BlockingSpider(Spider):
+        name = "blocking"
+        start_urls = ["https://ex.com/"]
+
+        async def start(self):
+            started.set()
+            await asyncio.Event().wait()
+            yield
+
+    task = asyncio.create_task(
+        crawl(
+            _BlockingSpider,
+            fetcher=_OnePageFetch(),
+            data_dir=tmp_path / "data",
+            evo=True,
+            evo_dir=tmp_path / "evo",
+            pipelines=[_BadClosePipeline()],
+        )
+    )
+    await started.wait()
+    task.cancel()
+
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert not (tmp_path / "evo" / "signals.jsonl").exists()
 
 
 async def test_crawl_evo_records_failures(tmp_path: Path):

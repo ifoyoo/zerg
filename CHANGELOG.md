@@ -37,6 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A cancelled crawl is no longer masked by a `pipeline.close()` error, and
+  cancellation never writes a fatal signal.
 - A fatal crawl now writes an evo signal with the exception recorded, and a
   failing `pipeline.close()` no longer masks the original error.
 - Evo signal appends serialize writers with a POSIX `flock` and write the

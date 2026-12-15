@@ -4,9 +4,10 @@
 
 ## 当前
 
-- 当前 CAN:—(CAN-028 已 approve,待提交)
-- 下一动作:CAN-029 — 取消路径不被 pipeline.close 异常覆盖(BaseException 记录 fatal)
-- 最新门禁(轮 19 后):`pytest 150 passed` / `ruff 27 files already formatted` /
+- 当前 CAN:—(CAN-029 已 approve,待提交)
+- 下一动作:汇报;余下 backlog:跨模块基类 feature、继承边界测试、
+  「取消 + close + 已有 fatal」嵌套边界、close-only 失败用例
+- 最新门禁(轮 20 后):`pytest 151 passed` / `ruff 27 files already formatted` /
   `benchmark 4 passed` / `uv build` 成功
 - 数据迁移:`data/evo/proposals.json` 手工补了一条 CAN-005 的 shipped 记录
   (`CAN-AUTO-item-schema-4554623e`,hnrss+pypi_updates),备份在
@@ -55,6 +56,7 @@
 | 17 | 2026-12-15 | CAN-026 | experience 自动开 evo + 落盘断言替换类名断言 | 143 passed | clean | approve;默认 experience 写 signals,记入 Changed;commit+push 见 git log |
 | 18 | 2026-12-15 | CAN-027 | append_signal(flock + 单次写,读侧共享锁);+4 测试 | 147 passed(+4) | clean | approve;commit+push 见 git log |
 | 19 | 2026-12-15 | CAN-028 | fatal crawl 写信号 + close 不覆盖原异常;+3 测试 | 150 passed(+3) | clean | approve;commit+push 见 git log |
+| 20 | 2026-12-15 | CAN-029 | BaseException fatal + 取消不被 close 覆盖;+1 测试 | 151 passed(+1) | clean | approve;commit+push 见 git log |
 
 ## Blocked
 
@@ -150,3 +152,6 @@
   "Type: message"),pipeline.close 抛异常不再覆盖原始 fatal;close 失败且无 fatal 时
   以 close 异常为最终异常并写对应信号。轮 20 评审前发现 CAN-029 又叠在工作区,
   已拆分先提交 CAN-028。
+- 2026-12-15(轮 20):CAN-029 approve。取消路径现在用 BaseException 记录 fatal,
+  只有 Exception 才写信号;取消 + close 抛 ValueError 时最终抛 CancelledError、不写
+  信号。评审指出的「已有 Exception fatal 时又被取消」的嵌套边界未处理,记入 backlog。

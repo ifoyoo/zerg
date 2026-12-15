@@ -366,7 +366,7 @@ class Engine:
 
         pipeline_open = False
         workers: list[asyncio.Task[Any]] = []
-        fatal: Exception | None = None
+        fatal: BaseException | None = None
         try:
             await self._pipeline.open(spider)
             pipeline_open = True
@@ -374,25 +374,25 @@ class Engine:
             async for req in spider.start():
                 await enqueue_seed(req)
             await scheduler.join()
-        except Exception as exc:
+        except BaseException as exc:
             fatal = exc
             raise
         finally:
-            close_error: Exception | None = None
+            close_error: BaseException | None = None
             try:
                 for task in workers:
                     task.cancel()
                 await asyncio.gather(*workers, return_exceptions=True)
                 if pipeline_open:
                     await self._pipeline.close(spider)
-            except Exception as exc:
+            except BaseException as exc:
                 close_error = exc
                 if fatal is None:
                     fatal = exc
                 else:
                     zlog(spider.name, "pipeline close failed: %s", exc)
             finally:
-                if fatal is not None and self._evo:
+                if isinstance(fatal, Exception) and self._evo:
                     try:
                         out = self._finalize_stats(stats, scheduler, t0)
                     except Exception as exc:
