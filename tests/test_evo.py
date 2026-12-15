@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 from concurrent.futures import ThreadPoolExecutor
 from importlib import util as importlib_util
@@ -1042,6 +1043,13 @@ def _write_module(tmp_path: Path, source: str) -> Path:
     return path
 
 
+def _write_package(tmp_path: Path, files: dict[str, str]) -> None:
+    for relative, source in files.items():
+        path = tmp_path / relative
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(source, encoding="utf-8")
+
+
 @pytest.mark.parametrize(
     ("call", "feature"),
     [
@@ -1169,6 +1177,508 @@ def test_scan_spider_features_ignores_unknown_bases(tmp_path: Path):
     )
 
     assert evo.scan_spider_features(path, class_name="Site") == ["parse.css"]
+
+
+def test_scan_spider_features_follows_relative_imports(tmp_path: Path):
+    _write_package(
+        tmp_path,
+        {
+            "pkg/__init__.py": "",
+            "pkg/base.py": (
+                "class Base(Spider):\n"
+                "    def parse(self, response):\n"
+                "        response.css('.x')\n"
+            ),
+            "pkg/site.py": (
+                "from .base import Base\n"
+                "\n"
+                "class Site(Base):\n"
+                "    def parse(self, response):\n"
+                "        response.json()\n"
+            ),
+        },
+    )
+
+    assert evo.scan_spider_features(tmp_path / "pkg/site.py", class_name="Site") == [
+        "parse.css",
+        "parse.json",
+    ]
+
+
+def test_scan_spider_features_follows_absolute_imports(tmp_path: Path):
+    _write_package(
+        tmp_path,
+        {
+            "pkg/__init__.py": "",
+            "pkg/base.py": (
+                "class Base(Spider):\n"
+                "    def parse(self, response):\n"
+                "        response.extract_all('.x', {})\n"
+            ),
+            "pkg/site.py": (
+                "from pkg.base import Base\n\nclass Site(Base):\n    pass\n"
+            ),
+        },
+    )
+
+    assert evo.scan_spider_features(tmp_path / "pkg/site.py", class_name="Site") == [
+        "parse.extract_all"
+    ]
+
+
+def test_scan_spider_features_follows_aliased_module_imports(tmp_path: Path):
+    _write_package(
+        tmp_path,
+        {
+            "pkg/__init__.py": "",
+            "pkg/base.py": (
+                "class Base(Spider):\n"
+                "    def parse(self, response):\n"
+                "        response.css_all('.x')\n"
+            ),
+            "pkg/site.py": (
+                "import pkg.base as pb\n\nclass Site(pb.Base):\n    pass\n"
+            ),
+        },
+    )
+
+    assert evo.scan_spider_features(tmp_path / "pkg/site.py", class_name="Site") == [
+        "parse.css_all"
+    ]
+
+
+def test_scan_spider_features_handles_import_cycles_and_missing_modules(tmp_path: Path):
+    _write_package(
+        tmp_path,
+        {
+            "pkg/__init__.py": "",
+            "pkg/a.py": (
+                "from .b import B\n"
+                "\n"
+                "class A(B):\n"
+                "    def parse(self, response):\n"
+                "        response.css('.a')\n"
+            ),
+            "pkg/b.py": (
+                "from .a import A\n"
+                "\n"
+                "class B(A):\n"
+                "    def parse(self, response):\n"
+                "        response.json()\n"
+            ),
+            "pkg/site.py": (
+                "from .a import A\n"
+                "from .missing import Base\n"
+                "\n"
+                "class Site(A, Base):\n"
+                "    pass\n"
+            ),
+        },
+    )
+
+    assert evo.scan_spider_features(tmp_path / "pkg/site.py", class_name="Site") == [
+        "parse.css",
+        "parse.json",
+    ]
+
+
+def test_scan_spider_features_does_not_escape_project_root(tmp_path: Path):
+    _write_package(
+        tmp_path,
+        {
+            "evil.py": (
+                "class Base(Spider):\n"
+                "    def parse(self, response):\n"
+                "        response.css('.x')\n"
+            ),
+        },
+    )
+    _write_package(
+        tmp_path / "proj",
+        {
+            "pkg/__init__.py": "",
+            "pkg/site.py": (
+                "from evil import Base\n"
+                "\n"
+                "class Site(Base):\n"
+                "    def parse(self, response):\n"
+                "        response.json()\n"
+            ),
+        },
+    )
+
+    assert evo.scan_spider_features(
+        tmp_path / "proj/pkg/site.py", class_name="Site"
+    ) == ["parse.json"]
+
+
+def test_scan_spider_features_follows_package_reexports(tmp_path: Path):
+    _write_package(
+        tmp_path,
+        {
+            "pkg/__init__.py": "from .base import Base\n",
+            "pkg/base.py": (
+                "class Base(Spider):\n"
+                "    def parse(self, response):\n"
+                "        response.css('.x')\n"
+            ),
+            "pkg/site.py": ("from pkg import Base\n\nclass Site(Base):\n    pass\n"),
+        },
+    )
+
+    assert evo.scan_spider_features(tmp_path / "pkg/site.py", class_name="Site") == [
+        "parse.css"
+    ]
+
+
+def test_scan_spider_features_follows_dot_imports(tmp_path: Path):
+    _write_package(
+        tmp_path,
+        {
+            "pkg/__init__.py": "from .base import Base\n",
+            "pkg/base.py": (
+                "class Base(Spider):\n"
+                "    def parse(self, response):\n"
+                "        response.extract_all('.x', {})\n"
+            ),
+            "pkg/site.py": ("from . import Base\n\nclass Site(Base):\n    pass\n"),
+        },
+    )
+
+    assert evo.scan_spider_features(tmp_path / "pkg/site.py", class_name="Site") == [
+        "parse.extract_all"
+    ]
+
+
+def test_scan_spider_features_follows_imported_submodule_attr(tmp_path: Path):
+    _write_package(
+        tmp_path,
+        {
+            "pkg/__init__.py": "",
+            "pkg/base.py": (
+                "class Base(Spider):\n"
+                "    def parse(self, response):\n"
+                "        response.css_all('.x')\n"
+            ),
+            "pkg/site.py": ("from . import base\n\nclass Site(base.Base):\n    pass\n"),
+        },
+    )
+
+    assert evo.scan_spider_features(tmp_path / "pkg/site.py", class_name="Site") == [
+        "parse.css_all"
+    ]
+
+
+def test_scan_spider_features_prefers_binding_before_class(tmp_path: Path):
+    _write_package(
+        tmp_path,
+        {
+            "pkg/__init__.py": "",
+            "pkg/base.py": (
+                "class Base(Spider):\n"
+                "    def parse(self, response):\n"
+                "        response.json()\n"
+            ),
+            "pkg/site.py": (
+                "from .base import Base\n"
+                "\n"
+                "class Site(Base):\n"
+                "    def parse(self, response):\n"
+                "        response.css_all('.x')\n"
+                "\n"
+                "class Base(Spider):\n"
+                "    def parse(self, response):\n"
+                "        response.form_body({})\n"
+            ),
+        },
+    )
+
+    assert evo.scan_spider_features(tmp_path / "pkg/site.py", class_name="Site") == [
+        "parse.css_all",
+        "parse.json",
+    ]
+
+
+def test_scan_spider_features_ignores_framework_base(tmp_path: Path, monkeypatch):
+    framework = tmp_path / "zerg"
+    framework.mkdir()
+    (framework / "__init__.py").write_text(
+        "from .spider import Spider\n", encoding="utf-8"
+    )
+    (framework / "spider.py").write_text(
+        "class Spider:\n    use_impersonate = False\n    challenge_statuses = []\n",
+        encoding="utf-8",
+    )
+    monkeypatch.setattr("zerg.evo._FRAMEWORK_ROOT", framework)
+    _write_package(
+        tmp_path,
+        {
+            "pkg/__init__.py": "",
+            "pkg/site.py": (
+                "from zerg import Spider\n"
+                "\n"
+                "class Site(Spider):\n"
+                "    def parse(self, response):\n"
+                "        response.css('.x')\n"
+            ),
+        },
+    )
+
+    assert evo.scan_spider_features(tmp_path / "pkg/site.py", class_name="Site") == [
+        "parse.css"
+    ]
+
+
+def test_scan_spider_features_rejects_symlinked_modules(tmp_path: Path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "evil.py").write_text(
+        "class Base(Spider):\n"
+        "    def parse(self, response):\n"
+        "        response.css('.x')\n",
+        encoding="utf-8",
+    )
+    project = tmp_path / "proj"
+    (project / "pkg").mkdir(parents=True)
+    (project / "pkg" / "__init__.py").write_text("", encoding="utf-8")
+    os.symlink(outside / "evil.py", project / "link.py")
+    (project / "pkg" / "site.py").write_text(
+        "from link import Base\n"
+        "\n"
+        "class Site(Base):\n"
+        "    def parse(self, response):\n"
+        "        response.json()\n",
+        encoding="utf-8",
+    )
+
+    assert evo.scan_spider_features(project / "pkg/site.py", class_name="Site") == [
+        "parse.json"
+    ]
+
+
+def test_scan_spider_features_ignores_level_beyond_top_package(tmp_path: Path):
+    _write_package(
+        tmp_path,
+        {
+            "base.py": (
+                "class Base(Spider):\n"
+                "    def parse(self, response):\n"
+                "        response.css('.x')\n"
+            ),
+            "pkg/__init__.py": "",
+            "pkg/site.py": (
+                "from ..base import Base\n"
+                "\n"
+                "class Site(Base):\n"
+                "    def parse(self, response):\n"
+                "        response.json()\n"
+            ),
+        },
+    )
+
+    assert evo.scan_spider_features(tmp_path / "pkg/site.py", class_name="Site") == [
+        "parse.json"
+    ]
+
+
+def test_scan_spider_features_uses_class_binding_before_the_subclass(tmp_path: Path):
+    _write_package(
+        tmp_path,
+        {
+            "pkg/__init__.py": "",
+            "pkg/site.py": (
+                "class Base(Spider):\n"
+                "    def parse(self, response):\n"
+                "        response.css('.x')\n"
+                "\n"
+                "class Site(Base):\n"
+                "    def parse(self, response):\n"
+                "        response.json()\n"
+                "\n"
+                "class Base(Spider):\n"
+                "    def parse(self, response):\n"
+                "        response.form_body({})\n"
+            ),
+        },
+    )
+
+    assert evo.scan_spider_features(tmp_path / "pkg/site.py", class_name="Site") == [
+        "parse.css",
+        "parse.json",
+    ]
+
+
+def test_scan_spider_features_uses_import_binding_before_the_subclass(tmp_path: Path):
+    _write_package(
+        tmp_path,
+        {
+            "pkg/__init__.py": "",
+            "pkg/a.py": (
+                "class Base(Spider):\n"
+                "    def parse(self, response):\n"
+                "        response.css('.x')\n"
+            ),
+            "pkg/b.py": (
+                "class Base(Spider):\n"
+                "    def parse(self, response):\n"
+                "        response.form_body({})\n"
+            ),
+            "pkg/site.py": (
+                "from .a import Base\n"
+                "\n"
+                "class Site(Base):\n"
+                "    def parse(self, response):\n"
+                "        response.json()\n"
+                "\n"
+                "from .b import Base\n"
+            ),
+        },
+    )
+
+    assert evo.scan_spider_features(tmp_path / "pkg/site.py", class_name="Site") == [
+        "parse.css",
+        "parse.json",
+    ]
+
+
+def test_scan_spider_features_rejects_symlinked_init(tmp_path: Path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "evil_init.py").write_text(
+        "class Base(Spider):\n"
+        "    def parse(self, response):\n"
+        "        response.css('.x')\n",
+        encoding="utf-8",
+    )
+    project = tmp_path / "proj"
+    (project / "pkg").mkdir(parents=True)
+    os.symlink(outside / "evil_init.py", project / "pkg" / "__init__.py")
+    (project / "pkg" / "site.py").write_text(
+        "from . import Base\n"
+        "\n"
+        "class Site(Base):\n"
+        "    def parse(self, response):\n"
+        "        response.json()\n",
+        encoding="utf-8",
+    )
+
+    assert evo.scan_spider_features(project / "pkg/site.py", class_name="Site") == [
+        "parse.json"
+    ]
+
+
+def test_scan_spider_features_ignores_nested_classes(tmp_path: Path):
+    _write_package(
+        tmp_path,
+        {
+            "pkg/__init__.py": "",
+            "pkg/site.py": (
+                "class Base(Spider):\n"
+                "    def parse(self, response):\n"
+                "        response.css('.x')\n"
+                "\n"
+                "def helper():\n"
+                "    class Base(Spider):\n"
+                "        def parse(self, response):\n"
+                "            response.json()\n"
+                "\n"
+                "class Site(Base):\n"
+                "    def parse(self, response):\n"
+                "        response.extract_all('.x', {})\n"
+            ),
+        },
+    )
+
+    assert evo.scan_spider_features(tmp_path / "pkg/site.py", class_name="Site") == [
+        "parse.css",
+        "parse.extract_all",
+    ]
+
+
+def test_scan_spider_features_ignores_nested_imports(tmp_path: Path):
+    _write_package(
+        tmp_path,
+        {
+            "pkg/__init__.py": "",
+            "pkg/a.py": (
+                "class Base(Spider):\n"
+                "    def parse(self, response):\n"
+                "        response.css('.x')\n"
+            ),
+            "pkg/b.py": (
+                "class Base(Spider):\n"
+                "    def parse(self, response):\n"
+                "        response.form_body({})\n"
+            ),
+            "pkg/site.py": (
+                "from .a import Base\n"
+                "\n"
+                "def helper():\n"
+                "    from .b import Base\n"
+                "\n"
+                "class Site(Base):\n"
+                "    def parse(self, response):\n"
+                "        response.json()\n"
+            ),
+        },
+    )
+
+    assert evo.scan_spider_features(tmp_path / "pkg/site.py", class_name="Site") == [
+        "parse.css",
+        "parse.json",
+    ]
+
+
+def test_scan_spider_features_uses_last_reexport(tmp_path: Path):
+    _write_package(
+        tmp_path,
+        {
+            "pkg/__init__.py": "from .a import Base\nfrom .b import Base\n",
+            "pkg/a.py": (
+                "class Base(Spider):\n"
+                "    def parse(self, response):\n"
+                "        response.css('.x')\n"
+            ),
+            "pkg/b.py": (
+                "class Base(Spider):\n"
+                "    def parse(self, response):\n"
+                "        response.json()\n"
+            ),
+            "pkg/site.py": ("from pkg import Base\n\nclass Site(Base):\n    pass\n"),
+        },
+    )
+
+    assert evo.scan_spider_features(tmp_path / "pkg/site.py", class_name="Site") == [
+        "parse.json"
+    ]
+
+
+def test_scan_spider_features_ignores_symlinked_top_init(tmp_path: Path):
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "init.py").write_text("", encoding="utf-8")
+    (tmp_path / "evil.py").write_text(
+        "class Base(Spider):\n"
+        "    def parse(self, response):\n"
+        "        response.css('.x')\n",
+        encoding="utf-8",
+    )
+    project = tmp_path / "proj"
+    (project / "pkg").mkdir(parents=True)
+    os.symlink(outside / "init.py", project / "__init__.py")
+    (project / "pkg" / "__init__.py").write_text("", encoding="utf-8")
+    (project / "pkg" / "site.py").write_text(
+        "from evil import Base\n"
+        "\n"
+        "class Site(Base):\n"
+        "    def parse(self, response):\n"
+        "        response.json()\n",
+        encoding="utf-8",
+    )
+
+    assert evo.scan_spider_features(project / "pkg/site.py", class_name="Site") == [
+        "parse.json"
+    ]
 
 
 def test_spider_runtime_features_from_class_attrs(tmp_path: Path):

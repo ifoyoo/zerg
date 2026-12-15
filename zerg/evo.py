@@ -156,55 +156,267 @@ def _call_name(node: ast.Call) -> str:
     return ""
 
 
+_MAX_BASE_DEPTH = 4
+_FRAMEWORK_ROOT = Path(__file__).resolve().parent
+
+
+def _parse_module(path: Path) -> ast.AST:
+    try:
+        return ast.parse(path.read_text(encoding="utf-8-sig"))
+    except SyntaxError as exc:
+        raise ValueError(f"{path}: invalid Python: {exc.msg}") from exc
+
+
+def _tree_features(root: ast.AST) -> set[str]:
+    features: set[str] = set()
+    for node in ast.walk(root):
+        if isinstance(node, ast.Call):
+            feature = _CALL_FEATURES.get(_call_name(node))
+            if feature:
+                features.add(feature)
+            continue
+        if isinstance(node, ast.Assign):
+            targets = node.targets
+        elif isinstance(node, ast.AnnAssign):
+            targets = [node.target]
+        else:
+            continue
+        for target in targets:
+            if isinstance(target, ast.Name):
+                feature = _ATTR_FEATURES.get(target.id)
+                if feature:
+                    features.add(feature)
+    return features
+
+
+ImportSpec = tuple[str, int, str | None, int]
+
+
+def _module_imports(tree: ast.AST) -> dict[str, list[ImportSpec]]:
+    mapping: dict[str, list[ImportSpec]] = {}
+    for node in getattr(tree, "body", []):
+        if isinstance(node, ast.ImportFrom):
+            module = node.module or ""
+            for alias in node.names:
+                if alias.name == "*":
+                    continue
+                mapping.setdefault(alias.asname or alias.name, []).append(
+                    (module, node.level, alias.name, node.lineno)
+                )
+        elif isinstance(node, ast.Import):
+            for alias in node.names:
+                if alias.asname:
+                    mapping.setdefault(alias.asname, []).append(
+                        (alias.name, 0, None, node.lineno)
+                    )
+                else:
+                    mapping.setdefault(alias.name.split(".")[0], []).append(
+                        (alias.name, 0, None, node.lineno)
+                    )
+    return mapping
+
+
+def _class_defs(tree: ast.AST) -> dict[str, list[ast.ClassDef]]:
+    mapping: dict[str, list[ast.ClassDef]] = {}
+    for node in getattr(tree, "body", []):
+        if isinstance(node, ast.ClassDef):
+            mapping.setdefault(node.name, []).append(node)
+    return mapping
+
+
+def _package_root(path: Path) -> Path:
+    root = path.resolve().parent
+    while True:
+        marker = root / "__init__.py"
+        if not marker.is_file():
+            break
+        if marker.resolve().parent != root.resolve():
+            break
+        root = root.parent
+    return root
+
+
+def _under(path: Path, root: Path) -> bool:
+    path = path.resolve()
+    root = root.resolve()
+    return path == root or root in path.parents
+
+
+def _is_framework(path: Path) -> bool:
+    resolved = path.resolve()
+    return resolved == _FRAMEWORK_ROOT or _FRAMEWORK_ROOT in resolved.parents
+
+
+def _module_file(base: Path, dotted: str) -> Path | None:
+    parts = [part for part in dotted.split(".") if part]
+    if not parts:
+        return None
+    base = base.resolve()
+    target = base.joinpath(*parts)
+    for candidate in (target.with_suffix(".py"), target / "__init__.py"):
+        if not candidate.is_file():
+            continue
+        resolved = candidate.resolve()
+        if _is_framework(resolved) or not _under(resolved, base):
+            return None
+        return resolved
+    return None
+
+
+def _resolve_relative(path: Path, root: Path, module: str, level: int) -> Path | None:
+    package = path.resolve().parent
+    for _ in range(max(0, level - 1)):
+        if not (package / "__init__.py").is_file():
+            return None
+        package = package.parent
+    if not (package / "__init__.py").is_file():
+        return None
+    if not _under(package, root):
+        return None
+    if module:
+        return _module_file(package, module)
+    init = package / "__init__.py"
+    resolved = init.resolve()
+    if _is_framework(resolved) or not _under(resolved, root):
+        return None
+    return resolved
+
+
+def _resolve_module(path: Path, root: Path, module: str, level: int) -> Path | None:
+    if level:
+        return _resolve_relative(path, root, module, level)
+    return _module_file(root, module)
+
+
+def _resolve_symbol(
+    path: Path, root: Path, spec: ImportSpec, attr: str | None
+) -> tuple[Path, str] | None:
+    module, level, original, _line = spec
+    if attr is not None:
+        if module:
+            dotted = module if original is None else f"{module}.{original}"
+            target = _resolve_module(path, root, dotted, level)
+            return (target, attr) if target is not None else None
+        target = _resolve_relative(path, root, original or "", level)
+        return (target, attr) if target is not None else None
+    if module:
+        target = _resolve_module(path, root, module, level)
+        return (target, original or "") if target is not None else None
+    init = _resolve_relative(path, root, "", level)
+    if init is None or original is None:
+        return None
+    return init, original
+
+
+def _binding_for(
+    name: str,
+    node: ast.ClassDef,
+    defs: dict[str, list[ast.ClassDef]],
+    imports: dict[str, list[ImportSpec]],
+) -> tuple[str, object] | None:
+    candidates: list[tuple[int, str, object]] = []
+    for cls in defs.get(name, []):
+        if cls.lineno < node.lineno:
+            candidates.append((cls.lineno, "local", cls))
+    for spec in imports.get(name, []):
+        if spec[3] < node.lineno:
+            candidates.append((spec[3], "import", spec))
+    if not candidates:
+        return None
+    candidates.sort(key=lambda item: (item[0], item[1] == "import"))
+    _, kind, value = candidates[-1]
+    return kind, value
+
+
+def _base_targets(
+    node: ast.ClassDef,
+    defs: dict[str, list[ast.ClassDef]],
+    imports: dict[str, list[ImportSpec]],
+) -> tuple[list[ast.ClassDef], list[tuple[ImportSpec, str | None]]]:
+    local: list[ast.ClassDef] = []
+    external: list[tuple[ImportSpec, str | None]] = []
+    for base in node.bases:
+        if isinstance(base, ast.Name):
+            binding = _binding_for(base.id, node, defs, imports)
+            if binding is None:
+                continue
+            kind, value = binding
+            if kind == "local" and isinstance(value, ast.ClassDef):
+                local.append(value)
+            elif kind == "import" and isinstance(value, tuple):
+                external.append((value, None))
+        elif isinstance(base, ast.Attribute) and isinstance(base.value, ast.Name):
+            specs = imports.get(base.value.id, [])
+            before = sorted(
+                (spec for spec in specs if spec[3] < node.lineno),
+                key=lambda spec: spec[3],
+            )
+            if before:
+                external.append((before[-1], base.attr))
+    return local, external
+
+
 def scan_spider_features(
     path: str | Path, *, class_name: str | None = None
 ) -> list[str]:
-    """AST-scan a spider module (or one class) for features it uses."""
-    path = Path(path)
-    try:
-        tree = ast.parse(path.read_text(encoding="utf-8-sig"))
-    except SyntaxError as exc:
-        raise ValueError(f"{path}: invalid Python: {exc.msg}") from exc
-    roots: list[ast.AST] = [tree]
-    if class_name is not None:
-        classes = {
-            node.name: node for node in ast.walk(tree) if isinstance(node, ast.ClassDef)
-        }
-        found = classes.get(class_name)
-        if found is None:
-            raise UnknownSpiderClass(f"{path}: class {class_name!r} not found")
-        roots = []
-        seen: set[str] = set()
-        stack = [found]
-        while stack:
-            node = stack.pop()
-            if node.name in seen:
-                continue
-            seen.add(node.name)
-            roots.append(node)
-            for base in node.bases:
-                if isinstance(base, ast.Name) and base.id in classes:
-                    stack.append(classes[base.id])
+    """AST-scan a spider module and the base classes it can locate.
+
+    Only module-level classes and imports are considered; bindings inside
+    functions or conditional blocks are ignored.
+    """
+    return sorted(_scan_features(Path(path), class_name, set(), 0))
+
+
+def _scan_features(
+    path: Path,
+    class_name: str | None,
+    seen: set[tuple[str, str]],
+    depth: int,
+) -> set[str]:
+    key = (str(path.resolve()), class_name or "")
+    if key in seen or depth > _MAX_BASE_DEPTH:
+        return set()
+    seen.add(key)
+    tree = _parse_module(path)
+    if class_name is None:
+        return _tree_features(tree)
+    defs = _class_defs(tree)
+    imports = _module_imports(tree)
+    root = _package_root(path)
+    candidates = defs.get(class_name, [])
+    if candidates:
+        found = max(candidates, key=lambda node: node.lineno)
+    else:
+        specs = sorted(imports.get(class_name, []), key=lambda spec: spec[3])
+        if specs:
+            resolved = _resolve_symbol(path, root, specs[-1], None)
+            if resolved is not None and resolved[1]:
+                try:
+                    return _scan_features(resolved[0], resolved[1], seen, depth + 1)
+                except (OSError, ValueError):
+                    pass
+        raise UnknownSpiderClass(f"{path}: class {class_name!r} not found")
     features: set[str] = set()
-    for root in roots:
-        for node in ast.walk(root):
-            if isinstance(node, ast.Call):
-                feature = _CALL_FEATURES.get(_call_name(node))
-                if feature:
-                    features.add(feature)
+    pending = [found]
+    local_seen: set[tuple[str, int]] = set()
+    while pending:
+        node = pending.pop()
+        ident = (node.name, node.lineno)
+        if ident in local_seen:
+            continue
+        local_seen.add(ident)
+        features |= _tree_features(node)
+        local, external = _base_targets(node, defs, imports)
+        pending.extend(local)
+        for spec, attr in external:
+            resolved = _resolve_symbol(path, root, spec, attr)
+            if resolved is None or not resolved[1]:
                 continue
-            elif isinstance(node, ast.Assign):
-                targets = node.targets
-            elif isinstance(node, ast.AnnAssign):
-                targets = [node.target]
-            else:
+            try:
+                features |= _scan_features(resolved[0], resolved[1], seen, depth + 1)
+            except (OSError, ValueError):
                 continue
-            for target in targets:
-                if isinstance(target, ast.Name):
-                    feature = _ATTR_FEATURES.get(target.id)
-                    if feature:
-                        features.add(feature)
-    return sorted(features)
+    return features
 
 
 def spider_runtime_features(spider: Any) -> list[str]:
