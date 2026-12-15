@@ -54,6 +54,12 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--media-only", action="store_true", help="With --gc: purge media only"
     )
+    ap.add_argument(
+        "--keep",
+        choices=("experience", "items"),
+        default="experience",
+        help="experience keeps only evo signals; items also writes items.jsonl",
+    )
     args = ap.parse_args(argv)
 
     if args.evolve:
@@ -122,7 +128,9 @@ def main(argv: list[str] | None = None) -> int:
     print(f"Running {len(selected)} spiders (max_spiders={args.max_spiders})...")
 
     def pipes():
-        return [jsonl(mode="w")]
+        if args.keep == "items":
+            return [jsonl(mode="w")]
+        return []
 
     results = asyncio.run(
         crawl_many(

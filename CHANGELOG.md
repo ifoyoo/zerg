@@ -77,6 +77,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - `Parser` no longer retains the HTML string it was built from (its length is
   kept for the extraction planner).
 
+### Changed
+
+- `run.py` defaults to `--keep experience`, so it no longer writes
+  `items.jsonl` unless `--keep items` is passed.
+
 ## [0.2.0] - 2026-07-22
 
 ### Added

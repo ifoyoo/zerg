@@ -4,10 +4,10 @@
 
 ## 当前
 
-- 当前 CAN:—(CAN-024 已 approve,待提交)
-- 下一动作:CAN-025 — 钉住继承边界:多级本地基类、循环继承、重复类名取 AST 最后
-  定义(评审轮 16 minor),tests-only
-- 最新门禁(轮 15 后):`pytest 142 passed` / `ruff 27 files already formatted` /
+- 当前 CAN:—(CAN-025 已 approve,待提交)
+- 下一动作:CAN-026 — `--keep experience` 默认即采集 evo 信号(对齐文档
+  「experience 只写 evo 信号」;当前默认 experience + 无 --evo 两边都不写)
+- 最新门禁(轮 16 后):`pytest 143 passed` / `ruff 27 files already formatted` /
   `benchmark 4 passed` / `uv build` 成功
 - 数据迁移:`data/evo/proposals.json` 手工补了一条 CAN-005 的 shipped 记录
   (`CAN-AUTO-item-schema-4554623e`,hnrss+pypi_updates),备份在
@@ -52,6 +52,7 @@
 | 13 | 2026-12-15 | CAN-022 | crawl_many evo 透传 + run.py --evo/--evolve/--usage/--gc;+5 测试 | 136 passed(+5) | clean | approve;gc 曾删 data/evo 被 reject,修 protect 后通过;commit+push 见 git log |
 | 14 | 2026-12-15 | CAN-023 | detect_pits + REPORT Pits 段;+4 测试 | 140 passed(+4) | clean | reject 一次(提案渲染缩进回归),修复后 approve;commit+push 见 git log |
 | 15 | 2026-12-15 | CAN-024 | 类扫描跟随同模块基类;+2 测试 | 142 passed(+2) | clean | approve;commit+push 见 git log |
+| 16 | 2026-12-15 | CAN-025 | run.py --keep {experience,items},默认 experience;+1 测试 | 143 passed(+1) | clean | approve;默认不再写 items.jsonl,记入 Changed;commit+push 见 git log |
 
 ## Blocked
 
@@ -130,3 +131,7 @@
   与 HEAD 逐字节一致(都直接继承导入的 Spider);本地 Base 的 parse 能并入子类;
   循环继承终止、跨模块基类不追。评审留的重复类名/跨模块同名冲突/多级/循环测试
   见 CAN-025。
+- 2026-12-15(轮 16):CAN-025 approve。`run.py --keep items` 才落 items.jsonl,
+  默认 experience 不落 item 产物(行为变更已记 CHANGELOG Changed)。评审 minor:
+  help 文案「experience 只写 evo 信号」与默认 `--evo=False` 不一致、缺落盘断言、
+  类名断言脆——立 CAN-026 处理。

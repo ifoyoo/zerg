@@ -1247,6 +1247,29 @@ def test_run_cli_gc_protects_evo(tmp_path: Path, monkeypatch):
     assert not (tmp_path / "spider").exists()
 
 
+def test_run_cli_keep_experience_and_items(tmp_path: Path, monkeypatch):
+    module = _load_run_module()
+    monkeypatch.setattr(module, "DATA", tmp_path)
+    monkeypatch.setattr(module, "discover", lambda name: {"fixture": _TwoItemSpider})
+    captured = {}
+
+    async def fake_crawl_many(selected, **kwargs):
+        captured["pipelines"] = kwargs["pipelines_factory"]()
+        return {}
+
+    monkeypatch.setattr(module, "crawl_many", fake_crawl_many)
+
+    assert module.main(["fixture"]) == 0
+    assert captured["pipelines"] == []
+
+    assert module.main(["--keep", "items", "fixture"]) == 0
+    assert len(captured["pipelines"]) == 1
+    assert type(captured["pipelines"][0]).__name__ == "JsonlPipeline"
+
+    with pytest.raises(SystemExit):
+        module.main(["--keep", "junk", "fixture"])
+
+
 # ── pits ────────────────────────────────────────────────────────────
 
 
