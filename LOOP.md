@@ -4,16 +4,17 @@
 
 ## 当前
 
-- 当前 CAN:—(CAN-031 已 approve,待提交)
-- 下一动作:汇报;余下 backlog 均为覆盖类:import→class / 最后绑定失败不回退 /
-  深度上限用例、模块级 if/try 绑定(已注明限制)、继承边界、取消+fatal 嵌套
-- 最新门禁(轮 22 后):`pytest 171 passed` / `ruff 27 files already formatted` /
+- 当前 CAN:—(已收工;HEAD `30638c8`,CAN-001…031 全部 shipped)
+- 下一动作:按「停机规则」等真实失败/门禁红/blocker 再开 CAN;评审 minor 不再自动
+  立 CAN
+- 最新门禁(收工核验):`pytest 171 passed` / `ruff 27 files already formatted` /
   `benchmark 4 passed` / `uv build` 成功
 - 数据迁移:`data/evo/proposals.json` 手工补了一条 CAN-005 的 shipped 记录
   (`CAN-AUTO-item-schema-4554623e`,hnrss+pypi_updates),备份在
   `data/evo/proposals.json.bak-20261215`;两者都在 .gitignore 内,远端不可见
-- 已知缺口(不阻塞):AST feature 扫描仍缺,`signals.jsonl` 的 `features` 目前为空;
-  历史 198 行仍是静态数据;`notes/`、`data/` 不在版本库
+- 现状:`crawl(evo=True)`/`run.py` 默认 experience 会写信号,AST 扫描给出 features;
+  但新采集尚未在真实网络上跑过一轮,`signals.jsonl` 的历史 198 行仍是静态数据;
+  `notes/`、`data/` 不在版本库
 
 ### 开跑前基线(2026-12-15 实测,顺序即门禁顺序)
 
@@ -166,3 +167,22 @@
 - 2026-12-15(轮 22):CAN-031 approve。根类查找与基类绑定同规则:顶层 ClassDef 与
   import 按 lineno 取最后绑定;最后是 import 时只解析它,失败不回退。补 class→import
   测试。评审留下的 import→class/失败不回退/深度上限用例留作覆盖类 backlog。
+
+## 停机规则（2026-12-15 收工后生效）
+
+1. **backlog 冻结。** 不再从评审 minor 直接立 CAN。
+2. 只有三种情况允许开新 CAN:真实 `run.py` 抓取失败/回归且有站点证据;五项门禁红;
+   已 ship 代码上出现 blocker。
+3. 评审 minor 进下方「已知 minor」清单,不自动升级;同一问题第二次出现、或人点名,
+   才升级为 CAN。
+4. 每个 feature 最多一条加固 CAN。
+
+## 已知 minor（不立 CAN）
+
+- 模块级 `if` / `try` 内的 import/ClassDef 不参与 feature 扫描绑定(docstring 已注明;
+  `try: from .new import Base except ImportError: ...` 会丢 feature)
+- 扫描深度上限 4 没有专门用例
+- `import → class` 方向、最后绑定解析失败不回退,只有人工验证,无用例
+- 继承边界:重名类组合(循环已有用例)
+- 「已有 Exception fatal 时又被取消」的嵌套边界
+- close-only 失败(无 fatal)用例
