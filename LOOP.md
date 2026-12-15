@@ -4,10 +4,9 @@
 
 ## 当前
 
-- 当前 CAN:—(CAN-027 已 approve,待提交)
-- 下一动作:CAN-028 — 致命 crawl 也写一行信号(finally/except 路径,exception 字段
-  不再恒为 None);之后只剩跨模块基类与继承边界测试
-- 最新门禁(轮 18 后):`pytest 147 passed` / `ruff 27 files already formatted` /
+- 当前 CAN:—(CAN-028 已 approve,待提交)
+- 下一动作:CAN-029 — 取消路径不被 pipeline.close 异常覆盖(BaseException 记录 fatal)
+- 最新门禁(轮 19 后):`pytest 150 passed` / `ruff 27 files already formatted` /
   `benchmark 4 passed` / `uv build` 成功
 - 数据迁移:`data/evo/proposals.json` 手工补了一条 CAN-005 的 shipped 记录
   (`CAN-AUTO-item-schema-4554623e`,hnrss+pypi_updates),备份在
@@ -55,6 +54,7 @@
 | 16 | 2026-12-15 | CAN-025 | run.py --keep {experience,items},默认 experience;+1 测试 | 143 passed(+1) | clean | approve;默认不再写 items.jsonl,记入 Changed;commit+push 见 git log |
 | 17 | 2026-12-15 | CAN-026 | experience 自动开 evo + 落盘断言替换类名断言 | 143 passed | clean | approve;默认 experience 写 signals,记入 Changed;commit+push 见 git log |
 | 18 | 2026-12-15 | CAN-027 | append_signal(flock + 单次写,读侧共享锁);+4 测试 | 147 passed(+4) | clean | approve;commit+push 见 git log |
+| 19 | 2026-12-15 | CAN-028 | fatal crawl 写信号 + close 不覆盖原异常;+3 测试 | 150 passed(+3) | clean | approve;commit+push 见 git log |
 
 ## Blocked
 
@@ -146,3 +146,7 @@
   O_APPEND 写(docstring 写明不保证跨进程原子性)。8 线程 × 25 次后 200 行全可解析,
   fcntl=None 回落也有测试。评审建议的跨进程 multiprocessing 用例未加(本机 4 进程
   手工验证 200 行通过),留作后续。
+- 2026-12-15(轮 19):CAN-028 approve。fatal crawl 现在也写一行信号(exception 填
+  "Type: message"),pipeline.close 抛异常不再覆盖原始 fatal;close 失败且无 fatal 时
+  以 close 异常为最终异常并写对应信号。轮 20 评审前发现 CAN-029 又叠在工作区,
+  已拆分先提交 CAN-028。

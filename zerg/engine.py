@@ -366,6 +366,7 @@ class Engine:
 
         pipeline_open = False
         workers: list[asyncio.Task[Any]] = []
+        fatal: Exception | None = None
         try:
             await self._pipeline.open(spider)
             pipeline_open = True
@@ -373,13 +374,54 @@ class Engine:
             async for req in spider.start():
                 await enqueue_seed(req)
             await scheduler.join()
+        except Exception as exc:
+            fatal = exc
+            raise
         finally:
-            for task in workers:
-                task.cancel()
-            await asyncio.gather(*workers, return_exceptions=True)
-            if pipeline_open:
-                await self._pipeline.close(spider)
+            close_error: Exception | None = None
+            try:
+                for task in workers:
+                    task.cancel()
+                await asyncio.gather(*workers, return_exceptions=True)
+                if pipeline_open:
+                    await self._pipeline.close(spider)
+            except Exception as exc:
+                close_error = exc
+                if fatal is None:
+                    fatal = exc
+                else:
+                    zlog(spider.name, "pipeline close failed: %s", exc)
+            finally:
+                if fatal is not None and self._evo:
+                    try:
+                        out = self._finalize_stats(stats, scheduler, t0)
+                    except Exception as exc:
+                        zlog(spider.name, "stats finalize failed: %s", exc)
+                    else:
+                        try:
+                            self._write_signal(out, exception=fatal)
+                        except Exception as exc:
+                            zlog(spider.name, "signal write failed: %s", exc)
+            if close_error is not None and fatal is close_error:
+                raise close_error
 
+        out = self._finalize_stats(stats, scheduler, t0)
+
+        _call_observers(observers, "on_finish", spider, out)
+        if self._on_finish is not None:
+            try:
+                self._on_finish(spider, out)
+            except Exception as e:
+                zlog(spider.name, "on_finish failed: %s", e)
+        if self._evo:
+            self._write_signal(out)
+        return out
+
+    def _finalize_stats(
+        self, stats: Stats, scheduler: Scheduler, t0: float
+    ) -> dict[str, Any]:
+        """Fill derived counters and return the public stats dict."""
+        spider = self.spider
         stats.filtered = scheduler.filtered
         stats.queue_peak = scheduler.queue_peak
         stats.queue_rejected = scheduler.rejected
@@ -403,18 +445,12 @@ class Engine:
                     or req_n == 0
                 )
             )
-        _call_observers(observers, "on_finish", spider, out)
-        if self._on_finish is not None:
-            try:
-                self._on_finish(spider, out)
-            except Exception as e:
-                zlog(spider.name, "on_finish failed: %s", e)
-        if self._evo:
-            self._write_signal(out)
         return out
 
-    def _write_signal(self, out: dict[str, Any]) -> None:
-        """Append one evo signal line for this (successful) crawl."""
+    def _write_signal(
+        self, out: dict[str, Any], *, exception: Exception | None = None
+    ) -> None:
+        """Append one evo signal line for this crawl (success or fatal)."""
         stats = {key: out.get(key) for key in _SIGNAL_STATS}
         requests = as_int(out.get("requests"))
         items = as_int(out.get("items"))
@@ -431,7 +467,11 @@ class Engine:
             "item_keys": dict(sorted(self._item_keys.items())),
             "failure_samples": list(self._failure_samples[:3]),
             "yield_requests": self._yield_requests,
-            "exception": None,
+            "exception": (
+                f"{type(exception).__name__}: {exception}"
+                if exception is not None
+                else None
+            ),
         }
         directory = self._evo_dir or Path("data/evo")
         append_signal(directory / SIGNALS_NAME, signal)

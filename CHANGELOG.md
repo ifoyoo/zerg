@@ -37,6 +37,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- A fatal crawl now writes an evo signal with the exception recorded, and a
+  failing `pipeline.close()` no longer masks the original error.
 - Evo signal appends serialize writers with a POSIX `flock` and write the
   whole line in one call; readers take a shared lock.
 - A dynamically created spider class no longer aborts `crawl(evo=True)` at

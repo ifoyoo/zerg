@@ -827,6 +827,31 @@ class _FollowSpider(Spider):
             yield response.follow("https://ex.com/page2")
 
 
+class _FatalSpider(Spider):
+    name = "fatal"
+    start_urls = ["https://ex.com/"]
+
+    async def start(self):
+        raise RuntimeError("boom")
+        yield
+
+
+class _BadClosePipeline:
+    async def open(self, spider):
+        return None
+
+    async def close(self, spider):
+        raise ValueError("close failed")
+
+
+class _BadOpenPipeline:
+    async def open(self, spider):
+        raise ValueError("open failed")
+
+    async def close(self, spider):
+        return None
+
+
 async def test_crawl_evo_records_failures(tmp_path: Path):
     await crawl(
         _FailingSpider,
@@ -858,6 +883,58 @@ async def test_crawl_evo_counts_request_yields(tmp_path: Path):
 
     assert signal["yield_requests"] == 1
     assert signal["item_keys"] == {"title": 1, "url": 1}
+
+
+async def test_crawl_evo_records_fatal_error(tmp_path: Path):
+    with pytest.raises(RuntimeError, match="boom"):
+        await crawl(
+            _FatalSpider,
+            fetcher=_OnePageFetch(),
+            data_dir=tmp_path / "data",
+            evo=True,
+            evo_dir=tmp_path / "evo",
+        )
+
+    signal = json.loads(
+        (tmp_path / "evo" / "signals.jsonl").read_text(encoding="utf-8")
+    )
+    assert signal["spider"] == "fatal"
+    assert "RuntimeError: boom" in signal["exception"]
+    assert signal["stats"]["requests"] == 0
+
+
+async def test_crawl_evo_fatal_survives_pipeline_close_error(tmp_path: Path):
+    with pytest.raises(RuntimeError, match="boom"):
+        await crawl(
+            _FatalSpider,
+            fetcher=_OnePageFetch(),
+            data_dir=tmp_path / "data",
+            evo=True,
+            evo_dir=tmp_path / "evo",
+            pipelines=[_BadClosePipeline()],
+        )
+
+    signal = json.loads(
+        (tmp_path / "evo" / "signals.jsonl").read_text(encoding="utf-8")
+    )
+    assert "RuntimeError: boom" in signal["exception"]
+
+
+async def test_crawl_evo_records_pipeline_open_failure(tmp_path: Path):
+    with pytest.raises(ValueError, match="open failed"):
+        await crawl(
+            _FatalSpider,
+            fetcher=_OnePageFetch(),
+            data_dir=tmp_path / "data",
+            evo=True,
+            evo_dir=tmp_path / "evo",
+            pipelines=[_BadOpenPipeline()],
+        )
+
+    signal = json.loads(
+        (tmp_path / "evo" / "signals.jsonl").read_text(encoding="utf-8")
+    )
+    assert "ValueError: open failed" in signal["exception"]
 
 
 async def test_crawl_evo_repairs_missing_trailing_newline(tmp_path: Path):
