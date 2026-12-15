@@ -106,15 +106,30 @@ def _call_name(node: ast.Call) -> str:
     return ""
 
 
-def scan_spider_features(path: str | Path) -> list[str]:
-    """AST-scan a spider module for framework features it uses."""
+def scan_spider_features(
+    path: str | Path, *, class_name: str | None = None
+) -> list[str]:
+    """AST-scan a spider module (or one class) for features it uses."""
     path = Path(path)
     try:
         tree = ast.parse(path.read_text(encoding="utf-8"))
     except SyntaxError as exc:
         raise ValueError(f"{path}: invalid Python: {exc.msg}") from exc
+    root: ast.AST = tree
+    if class_name is not None:
+        found = next(
+            (
+                node
+                for node in ast.walk(tree)
+                if isinstance(node, ast.ClassDef) and node.name == class_name
+            ),
+            None,
+        )
+        if found is None:
+            raise ValueError(f"{path}: class {class_name!r} not found")
+        root = found
     features: set[str] = set()
-    for node in ast.walk(tree):
+    for node in ast.walk(root):
         if isinstance(node, ast.Call):
             feature = _CALL_FEATURES.get(_call_name(node))
             if feature:

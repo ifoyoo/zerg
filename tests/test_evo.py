@@ -721,7 +721,8 @@ class _OnePageFetch:
 
 async def test_crawl_evo_writes_signal(tmp_path: Path, monkeypatch):
     module = _write_module(
-        tmp_path, "from zerg import Spider\n\nclass S(Spider):\n    pass\n"
+        tmp_path,
+        "from zerg import Spider\n\nclass _TwoItemSpider(Spider):\n    pass\n",
     )
     monkeypatch.setattr("zerg.engine.inspect.getsourcefile", lambda cls: str(module))
     out = await crawl(
@@ -930,6 +931,40 @@ def test_scan_spider_features_rejects_syntax_error(tmp_path: Path):
         evo.scan_spider_features(path)
 
 
+def test_scan_spider_features_scopes_to_one_class(tmp_path: Path):
+    path = _write_module(
+        tmp_path,
+        """
+def helper(tree):
+    tree.json()
+
+class S:
+    def parse(self, response):
+        response.css(".x")
+""",
+    )
+
+    assert evo.scan_spider_features(path, class_name="S") == ["parse.css"]
+    assert evo.scan_spider_features(path) == ["parse.css", "parse.json"]
+
+
+def test_scan_spider_features_rejects_unknown_class(tmp_path: Path):
+    path = _write_module(tmp_path, "class S:\n    pass\n")
+    with pytest.raises(ValueError, match="Nope"):
+        evo.scan_spider_features(path, class_name="Nope")
+
+
+def test_scan_spider_features_dedupes_shared_feature(tmp_path: Path):
+    path = _write_module(
+        tmp_path,
+        "class S:\n"
+        "    def parse(self, response):\n"
+        "        process_jsl_html('x')\n"
+        "        solve_go_clearance('x')\n",
+    )
+    assert evo.scan_spider_features(path, class_name="S") == ["jsl.process"]
+
+
 def test_spider_runtime_features_from_class_attrs(tmp_path: Path):
     class RuntimeSpider(Spider):
         name = "runtime"
@@ -946,7 +981,7 @@ async def test_crawl_evo_merges_source_features(tmp_path: Path, monkeypatch):
     module = _write_module(
         tmp_path,
         "from zerg import Spider\n\n"
-        "class S(Spider):\n"
+        "class _TwoItemSpider(Spider):\n"
         "    def parse(self, response):\n"
         "        response.extract_all('.row', {'t': 'h2'})\n",
     )
@@ -964,3 +999,22 @@ async def test_crawl_evo_merges_source_features(tmp_path: Path, monkeypatch):
     )
 
     assert "parse.extract_all" in signal["features"]
+
+
+async def test_crawl_evo_falls_back_on_undecodable_source(tmp_path: Path, monkeypatch):
+    bad = tmp_path / "bad_source.py"
+    bad.write_bytes(b"class _TwoItemSpider:\n    pass  # \xff\xfe\n")
+    monkeypatch.setattr("zerg.engine.inspect.getsourcefile", lambda cls: str(bad))
+
+    await crawl(
+        _TwoItemSpider,
+        fetcher=_OnePageFetch(),
+        data_dir=tmp_path / "data",
+        evo=True,
+        evo_dir=tmp_path / "evo",
+    )
+    signal = json.loads(
+        (tmp_path / "evo" / "signals.jsonl").read_text(encoding="utf-8")
+    )
+
+    assert signal["features"] == []

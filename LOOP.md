@@ -4,11 +4,10 @@
 
 ## 当前
 
-- 当前 CAN:—(CAN-019 已 approve,待提交)
-- 下一动作:CAN-020 — `scan_spider_features(..., class_name=...)` 只扫 Spider 类体
-  (模块级 `jsonl()`/`media()` 不再算到 spider 上);engine 传类名;非 UTF-8 源码回落
-  运行时特征;补类作用域/未知类/坏编码 3 个测试
-- 最新门禁(轮 10 后):`pytest 123 passed` / `ruff 27 files already formatted` /
+- 当前 CAN:—(CAN-020 已 approve,待提交;CAN-021 改动暂存 /tmp,提交后重放)
+- 下一动作:提交 CAN-020 后重放 CAN-021——`UnknownSpiderClass` 回落、BOM 源码、
+  engine 层 SyntaxError/运行时特征测试
+- 最新门禁(轮 11 后):`pytest 127 passed` / `ruff 27 files already formatted` /
   `benchmark 4 passed` / `uv build` 成功
 - 数据迁移:`data/evo/proposals.json` 手工补了一条 CAN-005 的 shipped 记录
   (`CAN-AUTO-item-schema-4554623e`,hnrss+pypi_updates),备份在
@@ -48,6 +47,7 @@
 | 8 | 2026-12-15 | CAN-017 | 信号换行修复 + bookkeeping 门控;+3 测试 | 92 passed(+3) | clean | approve;commit+push 见 git log |
 | 9 | 2026-12-15 | CAN-018 | AST feature 扫描 + engine 合并;+5 测试 | 97 passed(+5) | clean | approve;commit+push 见 git log |
 | 10 | 2026-12-15 | CAN-019 | 补 strip_jsonp 映射 + 28 参数化用例 | 123 passed(+26) | clean | approve;commit+push 见 git log |
+| 11 | 2026-12-15 | CAN-020 | 类作用域扫描 + 坏编码回落;+4 测试 | 127 passed(+4) | clean | approve;提交前拆 CAN-021 时曾被 reject 一次,拆分后重跑 |
 
 ## Blocked
 
@@ -101,3 +101,10 @@
 - 2026-12-15(轮 10):CAN-019 approve。42 个 spider 的最新 feature 与历史记录逐条比对,
   missing 已为空;`_CALL_FEATURES` 22 项 / `_ATTR_FEATURES` 6 项全部有参数化断言,
   期望值硬编码非自证。评审 minor:同一 feature 的多调用去重没有组合用例,留待后续。
+- 2026-12-15(轮 11):CAN-020 approve。42 spider 按类名扫描与历史 feature 比对 missing=0;
+  javbus 不再出现模块级 media/pipe.jsonl;默认 class_name=None 行为逐字节不变;
+  坏编码源码回收运行时特征。轮 12 评审先 reject:发现 CAN-020 未提交就把 CAN-021
+  叠在工作区——已把 CAN-021 暂存到 /tmp、先单独提交 CAN-020。
+- 2026-12-15(轮 12):CAN-021 重放并修评审 minor——`UnknownSpiderClass` 回落、
+  UTF-8 BOM 源码用 `utf-8-sig` 读取、回落时保留运行时特征、engine 层 SyntaxError
+  不静默回落。

@@ -451,8 +451,10 @@ class Engine:
             source = None
         if source:
             try:
-                features.update(scan_spider_features(source))
-            except OSError as exc:
+                features.update(
+                    scan_spider_features(source, class_name=type(self.spider).__name__)
+                )
+            except (OSError, UnicodeDecodeError) as exc:
                 zlog(self.spider.name, "feature scan skipped: %s", exc)
         return sorted(features)
 

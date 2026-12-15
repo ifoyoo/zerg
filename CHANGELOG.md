@@ -9,10 +9,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 
-- `zerg.evo.scan_spider_features` AST-scans a spider module for the
+- `zerg.evo.scan_spider_features` AST-scans a spider class body for the
   framework helpers it uses, and `crawl(evo=True)` merges those features
   with the spider's class attributes in each signal (including
-  `strip_jsonp` → `extract.jsonp`).
+  `strip_jsonp` → `extract.jsonp`; undecodable or missing sources fall
+  back to runtime features).
 - `crawl(..., evo=True)` appends one signal line per run to
   `data/evo/signals.jsonl` (or `evo_dir`), so `zerg.evo` can aggregate
   live crawls. Collection is opt-in; `evo=False` is the default.
