@@ -38,6 +38,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Fixed
 
+- Feature-scan root-class lookup follows the last class/import binding in
+  the module, matching runtime shadowing.
 - A cancelled crawl is no longer masked by a `pipeline.close()` error, and
   cancellation never writes a fatal signal.
 - A fatal crawl now writes an evo signal with the exception recorded, and a

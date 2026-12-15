@@ -383,19 +383,28 @@ def _scan_features(
     defs = _class_defs(tree)
     imports = _module_imports(tree)
     root = _package_root(path)
-    candidates = defs.get(class_name, [])
-    if candidates:
-        found = max(candidates, key=lambda node: node.lineno)
-    else:
-        specs = sorted(imports.get(class_name, []), key=lambda spec: spec[3])
-        if specs:
-            resolved = _resolve_symbol(path, root, specs[-1], None)
-            if resolved is not None and resolved[1]:
-                try:
-                    return _scan_features(resolved[0], resolved[1], seen, depth + 1)
-                except (OSError, ValueError):
-                    pass
+    bindings: list[tuple[int, str, object]] = []
+    for node in defs.get(class_name, []):
+        bindings.append((node.lineno, "class", node))
+    for spec in imports.get(class_name, []):
+        bindings.append((spec[3], "import", spec))
+    if not bindings:
         raise UnknownSpiderClass(f"{path}: class {class_name!r} not found")
+    bindings.sort(key=lambda item: item[0])
+    _, kind, value = bindings[-1]
+    if kind == "import":
+        resolved = _resolve_symbol(path, root, value, None)
+        if resolved is None or not resolved[1]:
+            raise UnknownSpiderClass(f"{path}: class {class_name!r} not found")
+        try:
+            return _scan_features(resolved[0], resolved[1], seen, depth + 1)
+        except (OSError, ValueError):
+            raise UnknownSpiderClass(
+                f"{path}: class {class_name!r} not found"
+            ) from None
+    if not isinstance(value, ast.ClassDef):
+        raise UnknownSpiderClass(f"{path}: class {class_name!r} not found")
+    found = value
     features: set[str] = set()
     pending = [found]
     local_seen: set[tuple[str, int]] = set()

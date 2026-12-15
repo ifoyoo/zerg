@@ -1681,6 +1681,31 @@ def test_scan_spider_features_ignores_symlinked_top_init(tmp_path: Path):
     ]
 
 
+def test_scan_spider_features_uses_last_root_binding(tmp_path: Path):
+    _write_package(
+        tmp_path,
+        {
+            "pkg/__init__.py": (
+                "class Base(Spider):\n"
+                "    def parse(self, response):\n"
+                "        response.css('.x')\n"
+                "\n"
+                "from .b import Base\n"
+            ),
+            "pkg/b.py": (
+                "class Base(Spider):\n"
+                "    def parse(self, response):\n"
+                "        response.json()\n"
+            ),
+            "pkg/site.py": ("from pkg import Base\n\nclass Site(Base):\n    pass\n"),
+        },
+    )
+
+    assert evo.scan_spider_features(tmp_path / "pkg/site.py", class_name="Site") == [
+        "parse.json"
+    ]
+
+
 def test_spider_runtime_features_from_class_attrs(tmp_path: Path):
     class RuntimeSpider(Spider):
         name = "runtime"

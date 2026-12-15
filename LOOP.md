@@ -4,10 +4,10 @@
 
 ## 当前
 
-- 当前 CAN:—(CAN-030 已 approve,待提交)
-- 下一动作:汇报;余下 backlog:根类「class 后 import」绑定、模块级 if/try 绑定、
-  继承边界测试、「取消 + close + 已有 fatal」嵌套边界、close-only 失败用例
-- 最新门禁(轮 21 后):`pytest 170 passed` / `ruff 27 files already formatted` /
+- 当前 CAN:—(CAN-031 已 approve,待提交)
+- 下一动作:汇报;余下 backlog 均为覆盖类:import→class / 最后绑定失败不回退 /
+  深度上限用例、模块级 if/try 绑定(已注明限制)、继承边界、取消+fatal 嵌套
+- 最新门禁(轮 22 后):`pytest 171 passed` / `ruff 27 files already formatted` /
   `benchmark 4 passed` / `uv build` 成功
 - 数据迁移:`data/evo/proposals.json` 手工补了一条 CAN-005 的 shipped 记录
   (`CAN-AUTO-item-schema-4554623e`,hnrss+pypi_updates),备份在
@@ -58,6 +58,7 @@
 | 19 | 2026-12-15 | CAN-028 | fatal crawl 写信号 + close 不覆盖原异常;+3 测试 | 150 passed(+3) | clean | approve;commit+push 见 git log |
 | 20 | 2026-12-15 | CAN-029 | BaseException fatal + 取消不被 close 覆盖;+1 测试 | 151 passed(+1) | clean | approve;commit+push 见 git log |
 | 21 | 2026-12-15 | CAN-030 | 跨模块基类扫描(相对/绝对/包重导出/项目边界/symlink);+19 测试 | 170 passed(+19) | clean | 5 轮评审 reject 修复后 approve;commit+push 见 git log |
+| 22 | 2026-12-15 | CAN-031 | 根类查找按最后绑定;+1 测试 | 171 passed(+1) | clean | approve;commit+push 见 git log |
 
 ## Blocked
 
@@ -162,3 +163,6 @@
   框架 `zerg` 包自身一律不跟。41 个可发现 spider 的类作用域扫描与 HEAD 0 diff。
   评审共 5 次 reject(框架基类被扫、symlink、level 越界、嵌套作用域、多重重导出),
   逐条修复;剩余 minor:根类「class 后 import」绑定、模块级 if/try 绑定。
+- 2026-12-15(轮 22):CAN-031 approve。根类查找与基类绑定同规则:顶层 ClassDef 与
+  import 按 lineno 取最后绑定;最后是 import 时只解析它,失败不回退。补 class→import
+  测试。评审留下的 import→class/失败不回退/深度上限用例留作覆盖类 backlog。
